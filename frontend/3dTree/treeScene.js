@@ -1,12 +1,11 @@
 // treeScene.js - Three.js renderer for the ESG digital tree
-// Handles scene, camera, lights, model loading and the render loop.
-// Leaf/visitor rendering and animation are not implemented yet.
+// Handles scene, camera, lights, controls, leaves, and the render loop.
+// Model loading is delegated to TreeModelLoader.
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-
-const MODEL_URL = '/assets/Tree/esg_tree.glb';
+import { TreeModelLoader } from './treeModel.js';
+import { LeafAnimationSystem } from './leafAnimation.js';
 
 // Leaf placement tuning (fractions of the model bounding box)
 const CANOPY_CENTER_Y = 0.60;    // canopy centre height, fraction of model height from bottom
@@ -22,18 +21,18 @@ export class TreeScene {
         this.scene = null;
         this.camera = null;
         this.controls = null;
-        this.model = null;
+        this.modelLoader = new TreeModelLoader();
         this.leafGroup = null;
         this.raycaster = new THREE.Raycaster();
         this._leafTextures = new Map();
         this._tintedTextures = new Map();
         this._leafToken = 0;
-        this._leafAnimations = [];
         this.resizeObserver = null;
         this.animationFrameId = null;
         this.clock = new THREE.Clock();
         this._onResize = this._onResize.bind(this);
         this._animate = this._animate.bind(this);
+        this.leafAnimationSystem = null;
     }
 
     async init(canvas) {
@@ -59,6 +58,7 @@ export class TreeScene {
         this.renderer.toneMappingExposure = 1.0;
 
         this.scene = new THREE.Scene();
+        this.scene.background = this.modelLoader.createSkyGradient();
         this.leafGroup = new THREE.Group();
         this.scene.add(this.leafGroup);
 
@@ -95,67 +95,22 @@ export class TreeScene {
         this.resizeObserver = new ResizeObserver(this._onResize);
         this.resizeObserver.observe(canvas);
 
-        await this._loadModel();
+        const model = await this.modelLoader.loadTree();
+        this.scene.add(model);
+
+        this.modelLoader.frameCamera(this.camera, this.controls);
+
+        this.leafAnimationSystem = new LeafAnimationSystem(this.camera, this.controls, this.modelLoader);
+
+        try {
+            const env = await this.modelLoader.loadEnvironment();
+            this.scene.add(env);
+            this.modelLoader.adjustCameraForEnvironment(this.camera, this.controls);
+        } catch (err) {
+            console.warn('Environment model failed to load:', err);
+        }
 
         this._animate();
-    }
-
-    async _loadModel() {
-        const loader = new GLTFLoader();
-        const gltf = await new Promise((resolve, reject) => {
-            loader.load(MODEL_URL, resolve, undefined, reject);
-        });
-
-        this.model = gltf.scene;
-        this.scene.add(this.model);
-
-        this._frameModel();
-    }
-
-    // Center the model and position the camera from its bounding box.
-    _frameModel() {
-        if (!this.model) return;
-
-        const box = new THREE.Box3().setFromObject(this.model);
-        const center = box.getCenter(new THREE.Vector3());
-        const size = box.getSize(new THREE.Vector3());
-        const maxDim = Math.max(size.x, size.y, size.z) || 1;
-
-        // Center model at origin
-        this.model.position.sub(center);
-        this._modelSize = size;
-        this._modelMaxDim = maxDim;
-
-        // Fit the whole bounding box (base to canopy tip) inside the viewport.
-        // Distance is derived from the camera FOV and aspect ratio so the
-        // framing stays correct on any screen size.
-        const distance = this._fitDistance(size);
-        const camDir = new THREE.Vector3(0.1, 0, 1).normalize();
-        this.camera.position.copy(camDir).multiplyScalar(distance);
-        this.camera.near = maxDim / 100;
-        this.camera.far = maxDim * 100;
-        this.camera.updateProjectionMatrix();
-
-        // Orbit/zoom target is the box centre so the whole tree (base to
-        // canopy tip) is centred and zooming stays balanced.
-        this.controls.target.set(0, 0, 0);
-        this.controls.minDistance = maxDim * 0.25;
-        this.controls.maxDistance = maxDim * 10;
-        this.controls.update();
-    }
-
-    // Smallest camera distance where the model's bounding box fits both the
-    // vertical and horizontal fields of view, plus a small margin.
-    _fitDistance(size) {
-        const halfHeight = size.y / 2;
-        const halfWidth = Math.max(size.x, size.z) / 2;
-        const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2);
-        const aspect = this.camera.aspect || 1;
-
-        const distForHeight = halfHeight / tanHalfFov;
-        const distForWidth = halfWidth / (tanHalfFov * aspect);
-
-        return Math.max(distForHeight, distForWidth) * 1.35;
     }
 
     _onResize() {
@@ -170,8 +125,8 @@ export class TreeScene {
 
         // Keep the initial fit correct across resizes until the user
         // takes over the camera.
-        if (!this._userHasInteracted && this.model) {
-            this._frameModel();
+        if (!this._userHasInteracted && this.modelLoader.modelSize) {
+            this.modelLoader.frameCamera(this.camera, this.controls);
         }
     }
 
@@ -179,85 +134,10 @@ export class TreeScene {
         this.animationFrameId = requestAnimationFrame(this._animate);
         const delta = this.clock.getDelta();
         this.controls.update();
-        this._updateLeafAnimations(delta);
-        this.renderer.render(this.scene, this.camera);
-    }
-
-    // ==================== LEAF LANDING ANIMATION ====================
-
-    // Two-phase landing: the leaf appears at the bottom centre of the screen
-    // for 10-15 seconds, then floats into the canopy and attaches at its
-    // surface position.
-    _startLeafLanding(sprite, targetPosition, leafSize) {
-        const random = this._createSeededRandom(`${sprite.userData.leafKey}|fall`);
-
-        // Phase 1 spawn point: bottom-centre of the tree — at the trunk base,
-        // pushed toward the camera so the leaf floats directly in front of
-        // the trunk from the viewer's perspective.
-        const toCamera = this.camera.position.clone().sub(this.controls.target);
-        toCamera.y = 0;
-        toCamera.normalize();
-
-        const front = new THREE.Vector3(0, -this._modelSize.y * 0.47, 0)
-            .addScaledVector(toCamera, this._modelMaxDim * 0.3);
-        front.x += (random() - 0.5) * this._modelSize.x * 0.05;
-        front.z += (random() - 0.5) * this._modelSize.z * 0.05;
-
-        sprite.position.copy(front);
-
-        this._leafAnimations.push({
-            sprite,
-            phase: 'hold',
-            holdT: 0,
-            holdDuration: 10 + random() * 5,
-            moveT: 0,
-            moveDuration: 1.8 + random() * 0.8,
-            from: front,
-            to: targetPosition.clone(),
-            baseOpacity: sprite.material.opacity,
-            swayAmp: this._modelSize.x * 0.04 * (random() > 0.5 ? 1 : -1),
-            swayFreq: 1.4 + random() * 1.2
-        });
-    }
-
-    _updateLeafAnimations(delta) {
-        if (!this._leafAnimations.length) return;
-
-        for (let i = this._leafAnimations.length - 1; i >= 0; i--) {
-            const anim = this._leafAnimations[i];
-
-            if (anim.phase === 'hold') {
-                // Fade in while hovering in front of the tree
-                anim.holdT += delta;
-                const fade = Math.min(1, anim.holdT / 0.4);
-                anim.sprite.material.opacity = anim.baseOpacity * fade;
-
-                // Gentle idle bob while waiting
-                anim.sprite.position.y = anim.from.y + Math.sin(anim.holdT * 2.2) * this._modelSize.y * 0.01;
-
-                if (anim.holdT >= anim.holdDuration) {
-                    anim.phase = 'move';
-                    anim.moveT = 0;
-                }
-                continue;
-            }
-
-            // Phase 2: blow toward the tree and attach (ease-out = decelerate
-            // as it reaches the surface)
-            anim.moveT += delta / anim.moveDuration;
-
-            if (anim.moveT >= 1) {
-                anim.sprite.position.copy(anim.to);
-                anim.sprite.material.opacity = anim.baseOpacity;
-                this._leafAnimations.splice(i, 1);
-                continue;
-            }
-
-            const eased = 1 - Math.pow(1 - anim.moveT, 2.2);
-            anim.sprite.position.lerpVectors(anim.from, anim.to, eased);
-            anim.sprite.position.x += Math.sin(anim.moveT * Math.PI * anim.swayFreq) * anim.swayAmp * (1 - eased);
-            anim.sprite.position.y += Math.sin(anim.moveT * Math.PI * anim.swayFreq * 0.7) * anim.swayAmp * 0.5 * (1 - eased);
+        if (this.leafAnimationSystem) {
+            this.leafAnimationSystem.update(delta);
         }
+        this.renderer.render(this.scene, this.camera);
     }
 
     // ==================== LEAVES ====================
@@ -268,9 +148,11 @@ export class TreeScene {
 
         const token = ++this._leafToken;
         this.leafGroup.clear();
-        this._leafAnimations = [];
+        if (this.leafAnimationSystem) {
+            this.leafAnimationSystem.clear();
+        }
 
-        if (!leaves.length || !this._modelSize) return;
+        if (!leaves.length || !this.modelLoader.modelSize) return;
 
         // Compute positions synchronously so occupancy checks see all leaves
         const occupied = [];
@@ -290,8 +172,8 @@ export class TreeScene {
             placed.map(async p => {
                 if (!p.position) return null;
                 const sprite = await this._createLeafSprite(p.desc, p.leafSize, p.position);
-                if (sprite && p.desc.landing) {
-                    this._startLeafLanding(sprite, p.position, p.leafSize);
+                if (sprite && p.desc.landing && this.leafAnimationSystem) {
+                    this.leafAnimationSystem.startLanding(sprite, p.position, p.leafSize);
                 }
                 return sprite;
             })
@@ -311,7 +193,7 @@ export class TreeScene {
     }
 
     _leafWorldSize(sizePx) {
-        return this._modelMaxDim * (Number(sizePx) || 80) / LEAF_REFERENCE_PX;
+        return this.modelLoader.modelMaxDim * (Number(sizePx) || 80) / LEAF_REFERENCE_PX;
     }
 
     _hashSeed(seed) {
@@ -363,18 +245,20 @@ export class TreeScene {
     }
 
     _canopyCenter() {
+        const size = this.modelLoader.modelSize;
         return new THREE.Vector3(
             0,
-            this._modelSize.y * (CANOPY_CENTER_Y - 0.5),
+            size.y * (CANOPY_CENTER_Y - 0.5),
             0
         );
     }
 
     _canopyRadii() {
+        const size = this.modelLoader.modelSize;
         return new THREE.Vector3(
-            this._modelSize.x * CANOPY_RADIUS_XZ,
-            this._modelSize.y * CANOPY_RADIUS_Y,
-            this._modelSize.z * CANOPY_RADIUS_XZ
+            size.x * CANOPY_RADIUS_XZ,
+            size.y * CANOPY_RADIUS_Y,
+            size.z * CANOPY_RADIUS_XZ
         );
     }
 
@@ -403,7 +287,7 @@ export class TreeScene {
 
             this.raycaster.set(origin, dir.clone().negate());
             this.raycaster.far = rayDistance * 2;
-            const hits = this.raycaster.intersectObject(this.model, true);
+            const hits = this.raycaster.intersectObject(this.modelLoader.model, true);
 
             for (const hit of hits) {
                 if (!hit.face) continue;
@@ -415,7 +299,7 @@ export class TreeScene {
                 if (point.z < center.z) continue;
                 if (Math.abs(point.x - center.x) > radii.x * 1.3) continue;
                 if (Math.abs(point.y - center.y) > radii.y * 1.6) continue;
-                if (point.y < this._modelSize.y * -0.35) continue;
+                if (point.y < this.modelLoader.modelSize.y * -0.35) continue;
 
                 // Offset outward from the canopy centre (toward the viewer)
                 // so the leaf hugs the surface instead of sinking into foliage.
@@ -566,6 +450,7 @@ export class TreeScene {
             this.resizeObserver.disconnect();
             this.resizeObserver = null;
         }
+        this.modelLoader.dispose();
         if (this.leafGroup) {
             this.leafGroup.traverse(child => {
                 if (child.material) child.material.dispose();
