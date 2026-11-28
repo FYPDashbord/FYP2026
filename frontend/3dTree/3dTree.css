@@ -20,11 +20,7 @@ body {
    BACKGROUND (TRUE 4:1)
    ========================= */
 body {
-    background-image: url('/assets/Tree/background/mangrove background 4k.png');
-    background-repeat: no-repeat;
-    background-position: center center;
-    background-size: cover;       /* Safe for true 4:1 */
-    background-color: #05070a;    /* Fallback */
+    background-color: #dcebf7; /* Fallback while the 3D scene loads */
     overflow: hidden;
     font-family: 'Arial', sans-serif;
 }

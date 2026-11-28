@@ -280,9 +280,6 @@ class TreeManager {
             this.applyTitleBoxVisibility();
             this.applyTreeStageAssets(this.treeStage);
 
-            if (assets.treeBackground) {
-                document.body.style.backgroundImage = `url('${assets.treeBackground}')`;
-            }
             // Leaf override image and shared display scale
             const configuredLeafScale = Number(tree.leafDisplayScale);
             const configuredBadgeLeafScale = Number(badgeLeafStyles.leafScale);
