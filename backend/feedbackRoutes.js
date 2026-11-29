@@ -75,6 +75,7 @@ const parametersConfigStore = require('./parametersConfigStore');
 const { validateFeedbackSubmission } = require('./validationRules');
 const { analyzePledgeSentiment } = require('./pledgeSentiment');
 const lostFoundStore = require('./lostFoundStore'); // changes made by nick
+const realtimeHub = require('./realtimeHub'); // Real-time WebSocket for tree updates
 
 function normalizeRetentionSelection(retention) {
     const normalized = String(retention || '').toLowerCase();
@@ -1358,6 +1359,18 @@ function saveFeedbackToDatabase(userData, device, theme, retention, callback) {
                     console.log(`📊 Feedback saved successfully - User: ${userId}, Feedback: ${feedbackId}`);
                     console.log(`📝 Pledge: ${userData.pledge ? userData.pledge.substring(0, 50) + '...' : 'None'}`);
                     console.log(`📅 Retention: ${retention}`);
+
+                    // Notify all connected tree pages to refresh (real-time update)
+                    const notifiedCount = realtimeHub.broadcastTreeUpdate({
+                        feedbackId,
+                        userId,
+                        timestamp: new Date().toISOString(),
+                        visitorName: userData.name || 'Anonymous'
+                    });
+                    if (notifiedCount > 0) {
+                        console.log(`🌳 Notified ${notifiedCount} tree page(s) of new visitor`);
+                    }
+
                     callback(null, { userId, feedbackId });
                 });
             }

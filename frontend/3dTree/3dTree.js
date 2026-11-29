@@ -162,6 +162,10 @@ class TreeManager {
         this.clearedLeafOverflowByKey = new Map();
         this.fallCommitTimer = null;
 
+        // Real-time WebSocket connection
+        this.socket = null;
+        this.socketConnected = false;
+
         this.badgeLeafProfiles = {
             'feedback-completer': {
                 label: 'Feedback Contributor',
@@ -248,6 +252,7 @@ class TreeManager {
             this.updateTreeHeading();
             this.renderYearReviewBook();
             await this.initTreeScene();
+            this.connectRealtimeSocket();
         } catch (err) {
             console.error('Init error:', err);
         } finally {
@@ -761,6 +766,55 @@ class TreeManager {
         }
     }
 
+    // ==================== REAL-TIME SOCKET CONNECTION ====================
+
+    connectRealtimeSocket() {
+        if (typeof io === 'undefined') {
+            console.warn('Socket.IO client not loaded, falling back to polling');
+            return;
+        }
+
+        try {
+            this.socket = io({
+                auth: { clientType: 'tree' },
+                query: { clientType: 'tree', pageType: '3d' }
+            });
+
+            this.socket.on('connect', () => {
+                this.socketConnected = true;
+                console.log('🔌 Connected to real-time tree updates (3D)');
+            });
+
+            this.socket.on('tree:hello', (data) => {
+                console.log('🌳 Tree connection acknowledged (3D):', data);
+            });
+
+            this.socket.on('tree:update', (data) => {
+                console.log('🌳 Real-time tree update received (3D):', data);
+                // Refresh tree only in live mode (not review mode)
+                if (!this.isReviewMode) {
+                    this.fetchVisitorData(this.currentYear).then(() => {
+                        this.updateTreeHeading();
+                        this.renderYearReviewBook();
+                        this.refreshTree();
+                    });
+                }
+            });
+
+            this.socket.on('disconnect', () => {
+                this.socketConnected = false;
+                console.log('🔌 Disconnected from real-time tree updates (3D)');
+            });
+
+            this.socket.on('connect_error', (error) => {
+                this.socketConnected = false;
+                console.warn('🔌 Socket connection error, falling back to polling (3D):', error);
+            });
+        } catch (error) {
+            console.error('Failed to initialize Socket.IO (3D):', error);
+        }
+    }
+
     getVisitorKey(visitor) {
         if (visitor?.id) return `id:${visitor.id}`;
         if (visitor?.name) return `name:${visitor.name}`;
@@ -1024,7 +1078,19 @@ function refreshTreeFromServer() {
 
 function scheduleTreeRefresh() {
     window.clearTimeout(treeRefreshTimer);
-    const interval = Math.max(5000, Number(treeManager?.leafRefreshInterval) || 30000);
+    const configuredInterval = Math.max(5000, Number(treeManager?.leafRefreshInterval) || 30000);
+
+    // If real-time socket is connected and in live mode, use slower polling as fallback
+    // Otherwise use the normal polling interval
+    let interval;
+    if (treeManager && treeManager.socketConnected && !treeManager.isReviewMode) {
+        // Slower fallback polling when socket is active (30s as safety net)
+        interval = configuredInterval;
+    } else {
+        // Normal polling: 30s default (3D tree doesn't have the 5s live mode like 2D)
+        interval = configuredInterval;
+    }
+
     treeRefreshTimer = window.setTimeout(refreshTreeFromServer, interval);
 }
 

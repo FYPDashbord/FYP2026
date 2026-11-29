@@ -250,6 +250,10 @@ class TreeManager {
         this.activeLeafCycle = null;
         this.clearedLeafOverflowByKey = new Map();
 
+        // Real-time WebSocket connection
+        this.socket = null;
+        this.socketConnected = false;
+
         // Mask cache
         this.maskData = null;
 
@@ -390,6 +394,7 @@ class TreeManager {
 
             this.createLeaves();
             this.startLeafGlowMonitor();
+            this.connectRealtimeSocket();
         } catch (err) {
             console.error('Init error:', err);
         } finally {
@@ -399,6 +404,55 @@ class TreeManager {
             if (this.isDemoPage && !this.demoPlaybackActive) {
                 this.setDemoStatus('Ready');
             }
+        }
+    }
+
+    // ==================== REAL-TIME SOCKET CONNECTION ====================
+
+    connectRealtimeSocket() {
+        if (typeof io === 'undefined') {
+            console.warn('Socket.IO client not loaded, falling back to polling');
+            return;
+        }
+
+        try {
+            this.socket = io({
+                auth: { clientType: 'tree' },
+                query: { clientType: 'tree', pageType: '2d' }
+            });
+
+            this.socket.on('connect', () => {
+                this.socketConnected = true;
+                console.log('🔌 Connected to real-time tree updates');
+            });
+
+            this.socket.on('tree:hello', (data) => {
+                console.log('🌳 Tree connection acknowledged:', data);
+            });
+
+            this.socket.on('tree:update', (data) => {
+                console.log('🌳 Real-time tree update received:', data);
+                // Refresh tree only in live mode (not review mode)
+                if (!this.isReviewMode) {
+                    this.fetchVisitorData(this.currentYear).then(() => {
+                        this.updateTreeHeading();
+                        this.renderYearReviewBook();
+                        this.refreshTree();
+                    });
+                }
+            });
+
+            this.socket.on('disconnect', () => {
+                this.socketConnected = false;
+                console.log('🔌 Disconnected from real-time tree updates');
+            });
+
+            this.socket.on('connect_error', (error) => {
+                this.socketConnected = false;
+                console.warn('🔌 Socket connection error, falling back to polling:', error);
+            });
+        } catch (error) {
+            console.error('Failed to initialize Socket.IO:', error);
         }
     }
 
@@ -2266,9 +2320,20 @@ function refreshTreeFromServer() {
 function scheduleTreeRefresh() {
     window.clearTimeout(treeRefreshTimer);
     const configuredInterval = Math.max(5000, Number(treeManager?.leafRefreshInterval) || 30000);
-    const interval = treeManager && !treeManager.isReviewMode
-        ? Math.min(configuredInterval, treeManager.liveTreeRefreshInterval || 5000)
-        : configuredInterval;
+
+    // If real-time socket is connected and in live mode, use slower polling as fallback
+    // Otherwise use the normal polling interval
+    let interval;
+    if (treeManager && treeManager.socketConnected && !treeManager.isReviewMode) {
+        // Slower fallback polling when socket is active (30s as safety net)
+        interval = configuredInterval;
+    } else {
+        // Normal polling: 5s for live mode, 30s for review mode
+        interval = treeManager && !treeManager.isReviewMode
+            ? Math.min(configuredInterval, treeManager.liveTreeRefreshInterval || 5000)
+            : configuredInterval;
+    }
+
     treeRefreshTimer = window.setTimeout(refreshTreeFromServer, interval);
 }
 
