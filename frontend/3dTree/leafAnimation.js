@@ -44,7 +44,7 @@ export class LeafAnimationSystem {
         toCamera.y = 0;
         toCamera.normalize();
 
-        const front = new THREE.Vector3(0, -this.modelLoader.modelSize.y * 0.47, 0)
+        const front = new THREE.Vector3(0, -this.modelLoader.modelSize.y * 0.25, 0)
             .addScaledVector(toCamera, this.modelLoader.modelMaxDim * 0.3);
         front.x += (random() - 0.5) * this.modelLoader.modelSize.x * 0.05;
         front.z += (random() - 0.5) * this.modelLoader.modelSize.z * 0.05;
