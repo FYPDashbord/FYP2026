@@ -159,6 +159,8 @@ class TreeManager {
         // Leaf-landing animation tracking
         this.knownVisitorKeys = new Set();
         this.pendingLandingKeys = new Set();
+        this.clearedLeafOverflowByKey = new Map();
+        this.fallCommitTimer = null;
 
         this.badgeLeafProfiles = {
             'feedback-completer': {
@@ -272,7 +274,7 @@ class TreeManager {
             this.leafRefreshInterval = Number(tree.leafRefreshInterval) || this.leafRefreshInterval;
             this.leafOpacity = Number(tree.leafOpacity) || this.leafOpacity;
             this.leafAnimationDuration = Number(tree.leafAnimationDuration) || this.leafAnimationDuration;
-            this.leafFallThreshold = Number(tree.leafFallThreshold) || this.leafFallThreshold;
+            this.leafFallThreshold = Math.max(1, Number(tree.leafFallThreshold) || this.leafFallThreshold);
             this.leafFallDuration = Number(tree.leafFallDuration) || this.leafFallDuration;
             this.treeStage = this.normalizeTreeStage(tree.treeStage);
             this.showTitleBox = tree.showTitleBox !== false;
@@ -824,8 +826,12 @@ class TreeManager {
             const baseLeafSize = 80 + ((visitor.visit_count || 1) * 5);
             const scale = isVip ? this.vipLeafDisplayScale : this.leafDisplayScale;
             const sizePx = Math.max(8, Math.round(baseLeafSize * (Number.isFinite(scale) ? scale : 1)));
+            const visitorKey = this.getVisitorKey(visitor);
 
             return {
+                key: visitorKey,
+                visitorId: visitor.id ?? visitor.feedback_id ?? visitorKey,
+                createdAt: visitor.created_at || '',
                 url,
                 tint,
                 sizePx,
@@ -838,13 +844,130 @@ class TreeManager {
         });
     }
 
-    refreshTree() {
-        // Reserved for the upcoming three.js leaf system.
-        if (this.treeScene) {
-            this.treeScene.setStage(this.treeStage);
-            this.treeScene.refresh(this.buildLeafDescriptors());
-            this.pendingLandingKeys.clear();
+    // Oldest-first ordering shared by the fall queue and the scene's
+    // leaf placement sort.
+    sortVisitorsOldestFirst(visitors) {
+        return [...(Array.isArray(visitors) ? visitors : [])].sort((first, second) => {
+            const firstTime = new Date(first?.created_at).getTime();
+            const secondTime = new Date(second?.created_at).getTime();
+            const safeFirstTime = Number.isFinite(firstTime) ? firstTime : Number.MAX_SAFE_INTEGER;
+            const safeSecondTime = Number.isFinite(secondTime) ? secondTime : Number.MAX_SAFE_INTEGER;
+
+            if (safeFirstTime !== safeSecondTime) return safeFirstTime - safeSecondTime;
+
+            return String(first?.feedback_id || first?.id || '')
+                .localeCompare(String(second?.feedback_id || second?.id || ''), undefined, { numeric: true });
+        });
+    }
+
+    getClearedLeafOverflowKey(threshold) {
+        return `rp-tree3d-cleared-overflow:${this.selectedYear}:${threshold}`;
+    }
+
+    getClearedLeafOverflow(threshold) {
+        const key = this.getClearedLeafOverflowKey(threshold);
+        if (this.clearedLeafOverflowByKey.has(key)) {
+            return this.clearedLeafOverflowByKey.get(key);
         }
+
+        try {
+            const storedValue = localStorage.getItem(key);
+            if (storedValue === null) return null;
+
+            const value = Number(storedValue);
+            if (!Number.isInteger(value) || value < 0) return null;
+            this.clearedLeafOverflowByKey.set(key, value);
+            return value;
+        } catch (error) {
+            return null;
+        }
+    }
+
+    setClearedLeafOverflow(threshold, overflowCount) {
+        const key = this.getClearedLeafOverflowKey(threshold);
+        const value = Math.max(0, Number(overflowCount) || 0);
+        this.clearedLeafOverflowByKey.set(key, value);
+
+        try {
+            localStorage.setItem(key, String(value));
+        } catch (error) {
+            console.warn('Leaf queue state could not be saved:', error);
+        }
+    }
+
+    // Rolling leaf queue: visitors[0..clearedOverflow) already fell and are
+    // hidden, visitors[clearedOverflow..overflowCount) are falling now, and
+    // the rest stay attached. Mirrors the 2D tree's getLeafCycleState(),
+    // except a fresh browser starts at 0 so the current excess falls once.
+    getLeafCycleState() {
+        const threshold = Math.max(1, Number(this.leafFallThreshold) || 15);
+
+        if (this.isReviewMode) {
+            return {
+                clearedKeys: new Set(),
+                fallingKeys: new Set(),
+                overflowCount: 0,
+                threshold,
+                shouldCommit: false
+            };
+        }
+
+        const visitors = this.sortVisitorsOldestFirst(this.visitors);
+        const overflowCount = Math.max(0, visitors.length - threshold);
+        let clearedOverflow = this.getClearedLeafOverflow(threshold);
+
+        if (clearedOverflow === null) {
+            clearedOverflow = 0;
+        }
+
+        if (clearedOverflow > overflowCount) {
+            clearedOverflow = overflowCount;
+            this.setClearedLeafOverflow(threshold, clearedOverflow);
+        }
+
+        const fallingVisitors = visitors.slice(clearedOverflow, overflowCount);
+        return {
+            clearedKeys: new Set(visitors.slice(0, clearedOverflow).map(v => this.getVisitorKey(v))),
+            fallingKeys: new Set(fallingVisitors.map(v => this.getVisitorKey(v))),
+            overflowCount,
+            threshold,
+            shouldCommit: fallingVisitors.length > 0
+        };
+    }
+
+    // Persist the cleared-overflow count only after the fall animation has
+    // had time to finish, so a mid-fall refresh keeps the same falling set.
+    scheduleClearedOverflowCommit(leafCycle) {
+        if (this.fallCommitTimer) {
+            window.clearTimeout(this.fallCommitTimer);
+            this.fallCommitTimer = null;
+        }
+        if (!leafCycle || !leafCycle.shouldCommit) return;
+
+        const fallDuration = Math.max(500, Number(this.leafFallDuration) || 4200);
+        const delay = 1600 + fallDuration + 1000;
+        const { threshold, overflowCount } = leafCycle;
+        this.fallCommitTimer = window.setTimeout(() => {
+            this.fallCommitTimer = null;
+            this.setClearedLeafOverflow(threshold, overflowCount);
+        }, delay);
+    }
+
+    refreshTree() {
+        if (!this.treeScene) return;
+
+        this.treeScene.setStage(this.treeStage);
+        const leafCycle = this.getLeafCycleState();
+        const descriptors = this.buildLeafDescriptors()
+            .filter(desc => !leafCycle.clearedKeys.has(desc.key))
+            .map(desc => ({ ...desc, fall: leafCycle.fallingKeys.has(desc.key) }));
+
+        this.treeScene.refresh(descriptors, {
+            threshold: this.leafFallThreshold,
+            fallDuration: this.leafFallDuration
+        });
+        this.pendingLandingKeys.clear();
+        this.scheduleClearedOverflowCommit(leafCycle);
     }
 }
 

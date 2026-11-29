@@ -27,6 +27,9 @@ export class TreeScene {
         this._leafTextures = new Map();
         this._tintedTextures = new Map();
         this._leafToken = 0;
+        this._leafSprites = new Map();
+        this._fallingLeafKeys = new Set();
+        this._fallenLeafKeys = new Set(); // Fallen leaves awaiting the cleared-overflow commit
         this.resizeObserver = null;
         this.animationFrameId = null;
         this.clock = new THREE.Clock();
@@ -142,22 +145,47 @@ export class TreeScene {
 
     // ==================== LEAVES ====================
 
-    // leaves: array of { url, tint (hex|null), sizePx, seed, opacity }
-    async refresh(leaves = []) {
+    // Reconcile leaves by visitor key so periodic data refreshes preserve live sprite positions.
+    // Descriptors flagged `fall` by the caller play the falling animation instead of landing.
+    async refresh(leaves = [], options = {}) {
         if (!this.leafGroup) return;
 
         const token = ++this._leafToken;
-        this.leafGroup.clear();
-        if (this.leafAnimationSystem) {
-            this.leafAnimationSystem.clear();
+        if (!this.modelLoader.modelSize) return;
+        const leafKey = desc => this._leafKey(desc);
+        const descriptors = [...leaves].sort((a, b) => this._compareLeafAge(a, b));
+        const wanted = new Set(descriptors.map(leafKey));
+
+        // Fallen leaves that are no longer part of the visible set may
+        // reappear later (e.g. threshold increase), so release their keys.
+        for (const key of this._fallenLeafKeys) {
+            if (!wanted.has(key)) this._fallenLeafKeys.delete(key);
         }
 
-        if (!leaves.length || !this.modelLoader.modelSize) return;
+        for (const [key, sprite] of this._leafSprites) {
+            if (wanted.has(key) || this._fallingLeafKeys.has(key)) continue;
+            this.leafAnimationSystem?.cancel(sprite);
+            this.leafGroup.remove(sprite);
+            this._disposeLeafSprite(sprite);
+            this._leafSprites.delete(key);
+        }
 
-        // Compute positions synchronously so occupancy checks see all leaves
-        const occupied = [];
+        // Existing positions occupy space for newly added leaves.
+        const occupied = [...this._leafSprites.values()]
+            .filter(sprite => !this._fallingLeafKeys.has(sprite.userData.visitorKey))
+            .map(sprite => sprite.position.clone());
+        const visualUpdates = descriptors
+            .filter(desc => this._leafSprites.has(leafKey(desc)))
+            .map(desc => {
+                const sprite = this._leafSprites.get(leafKey(desc));
+                const signature = this._leafVisualSignature(desc);
+                return sprite.userData.visualSignature === signature
+                    ? null
+                    : this._updateLeafSprite(sprite, desc, this._leafWorldSize(desc.sizePx), token);
+            })
+            .filter(Boolean);
         let raycastPlaced = 0;
-        const placed = leaves.map(desc => {
+        const placed = descriptors.filter(desc => !this._leafSprites.has(leafKey(desc)) && !this._fallenLeafKeys.has(leafKey(desc))).map(desc => {
             const leafSize = this._leafWorldSize(desc.sizePx);
             const result = this._placeLeafOnSurface(desc.seed, leafSize, occupied);
             if (result) {
@@ -166,25 +194,122 @@ export class TreeScene {
             }
             return { desc, leafSize, position: result ? result.position : null };
         });
-        console.debug(`3D tree leaves: ${raycastPlaced}/${leaves.length} placed via raycast`);
+        console.debug(`3D tree leaves: ${raycastPlaced}/${placed.length} newly placed via raycast`);
 
         const sprites = await Promise.all(
             placed.map(async p => {
                 if (!p.position) return null;
                 const sprite = await this._createLeafSprite(p.desc, p.leafSize, p.position);
-                if (sprite && p.desc.landing && this.leafAnimationSystem) {
-                    this.leafAnimationSystem.startLanding(sprite, p.position, p.leafSize);
-                }
-                return sprite;
+                return sprite ? { sprite, desc: p.desc, position: p.position, leafSize: p.leafSize } : null;
             })
         );
+        await Promise.all(visualUpdates);
 
-        // Ignore stale rebuilds if refresh was called again
-        if (token !== this._leafToken) return;
+        // Discard sprites from a superseded async texture load.
+        if (token !== this._leafToken) {
+            sprites.forEach(item => item && this._disposeLeafSprite(item.sprite));
+            return;
+        }
 
-        sprites.forEach(sprite => {
-            if (sprite) this.leafGroup.add(sprite);
+        sprites.forEach(item => {
+            if (!item) return;
+            const key = leafKey(item.desc);
+            // A later refresh may already have created this visitor's sprite.
+            if (this._leafSprites.has(key)) {
+                this._disposeLeafSprite(item.sprite);
+                return;
+            }
+            item.sprite.userData.visitorKey = key;
+            item.sprite.userData.displayTexture = item.sprite.material.map;
+            item.sprite.userData.visualSignature = this._leafVisualSignature(item.desc);
+            this._leafSprites.set(key, item.sprite);
+            this.leafGroup.add(item.sprite);
+            if (item.desc.landing && !item.desc.fall && !this._fallingLeafKeys.has(key)) {
+                this.leafAnimationSystem?.startLanding(item.sprite, item.position, item.leafSize);
+            }
         });
+
+        this._startFlaggedFalls(descriptors, options.fallDuration);
+    }
+
+    _leafKey(desc) {
+        return String(desc.key ?? desc.visitorKey ?? desc.seed);
+    }
+
+    _leafVisualSignature(desc) {
+        return JSON.stringify([desc.url, desc.tint, desc.sizePx, desc.name, desc.opacity]);
+    }
+
+    async _updateLeafSprite(sprite, desc, leafSize, token) {
+        const baseTexture = desc.tint
+            ? await this._getTintedTexture(desc.url, desc.tint)
+            : await this._getTexture(desc.url);
+        const texture = this._compositeLeafTexture(baseTexture, desc.name);
+        if (token !== this._leafToken || this._leafSprites.get(sprite.userData.visitorKey) !== sprite) {
+            if (texture !== baseTexture) texture.dispose();
+            return;
+        }
+
+        const previousTexture = sprite.userData.displayTexture;
+        const previousOwnedTexture = sprite.userData.ownsDisplayTexture;
+        sprite.material.map = texture;
+        sprite.material.needsUpdate = true;
+        sprite.userData.displayTexture = texture;
+        sprite.userData.ownsDisplayTexture = texture !== baseTexture;
+        sprite.userData.visualSignature = this._leafVisualSignature(desc);
+        if (previousOwnedTexture && previousTexture && previousTexture !== texture) previousTexture.dispose();
+
+        const aspect = texture.image?.width ? texture.image.height / texture.image.width : 1;
+        sprite.scale.set(leafSize, leafSize * aspect, 1);
+        const baseOpacity = desc.opacity ?? 0.9;
+        const animation = this.leafAnimationSystem?.animations.find(item => item.sprite === sprite);
+        if (animation) animation.baseOpacity = baseOpacity;
+        if (!this._fallingLeafKeys.has(sprite.userData.visitorKey)) {
+            sprite.material.opacity = baseOpacity;
+        }
+    }
+
+    _compareLeafAge(a, b) {
+        const aTime = Date.parse(a.createdAt || '') || Number.MAX_SAFE_INTEGER;
+        const bTime = Date.parse(b.createdAt || '') || Number.MAX_SAFE_INTEGER;
+        if (aTime !== bTime) return aTime - bTime;
+        return String(a.visitorId ?? a.key ?? '').localeCompare(
+            String(b.visitorId ?? b.key ?? ''), undefined, { numeric: true }
+        );
+    }
+
+    // Fall every descriptor flagged `fall` whose sprite is attached and not
+    // already falling or fallen. Oldest first so the stagger reads naturally.
+    _startFlaggedFalls(descriptors, fallDuration) {
+        if (!this.leafAnimationSystem) return;
+
+        const candidates = descriptors
+            .filter(desc => desc.fall)
+            .map(desc => this._leafKey(desc))
+            .filter(key => this._leafSprites.has(key)
+                && !this._fallingLeafKeys.has(key)
+                && !this._fallenLeafKeys.has(key));
+
+        if (!candidates.length) return;
+
+        const staggerMs = candidates.length > 1 ? Math.min(120, 1600 / (candidates.length - 1)) : 0;
+        candidates.forEach((key, index) => {
+            const sprite = this._leafSprites.get(key);
+            if (!sprite) return;
+            this._fallingLeafKeys.add(key);
+            this.leafAnimationSystem.startFalling(sprite, fallDuration, index * staggerMs, () => {
+                this.leafGroup.remove(sprite);
+                this._disposeLeafSprite(sprite);
+                this._leafSprites.delete(key);
+                this._fallingLeafKeys.delete(key);
+                this._fallenLeafKeys.add(key);
+            });
+        });
+    }
+
+    _disposeLeafSprite(sprite) {
+        if (sprite.userData.ownsDisplayTexture) sprite.userData.displayTexture?.dispose();
+        sprite.material.dispose();
     }
 
     // Reserved for future tree stage visuals
@@ -418,6 +543,9 @@ export class TreeScene {
         sprite.scale.set(leafSize, leafSize * aspect, 1);
         sprite.userData.leafKey = desc.seed;
         sprite.userData.visitorIndex = desc.visitorIndex ?? null;
+        sprite.userData.displayTexture = texture;
+        sprite.userData.ownsDisplayTexture = texture !== baseTexture;
+        sprite.userData.visualSignature = this._leafVisualSignature(desc);
         return sprite;
     }
 
@@ -450,11 +578,13 @@ export class TreeScene {
             this.resizeObserver.disconnect();
             this.resizeObserver = null;
         }
+        this.leafAnimationSystem?.clear();
         this.modelLoader.dispose();
         if (this.leafGroup) {
-            this.leafGroup.traverse(child => {
-                if (child.material) child.material.dispose();
-            });
+            this._leafSprites.forEach(sprite => this._disposeLeafSprite(sprite));
+            this._leafSprites.clear();
+            this._fallingLeafKeys.clear();
+            this._fallenLeafKeys.clear();
             this.leafGroup.clear();
         }
         if (this.controls) {

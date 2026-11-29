@@ -66,12 +66,63 @@ export class LeafAnimationSystem {
         });
     }
 
-    // Update all active landing animations. Call this each frame with delta time.
+    // Falling overrides any landing animation already running for this sprite.
+    startFalling(sprite, fallDurationMs, fallDelayMs = 0, onComplete = null) {
+        this.animations = this.animations.filter(anim => anim.sprite !== sprite);
+        const random = this._createSeededRandom(`${sprite.userData.leafKey}|fall`);
+        const windDirection = random() > 0.5 ? 1 : -1;
+        const fallDuration = Math.max(0.1, Number(fallDurationMs) / 1000 || 4.2);
+        this.animations.push({
+            sprite,
+            phase: 'delay',
+            delayT: 0,
+            delayDuration: Math.max(0, Number(fallDelayMs) / 1000 || 0),
+            fallT: 0,
+            fallDuration,
+            from: sprite.position.clone(),
+            drift: new THREE.Vector3(
+                (0.3 + random() * 0.4) * this.modelLoader.modelMaxDim * windDirection,
+                -(0.6 + random() * 0.3) * this.modelLoader.modelMaxDim,
+                0
+            ),
+            totalRotation: (90 + random() * 60) * windDirection,
+            baseOpacity: sprite.material.opacity,
+            windFreq: 2 + random() * 1.5,
+            onComplete
+        });
+    }
+
+    // Update all active animations. Call this each frame with delta time.
     update(delta) {
         if (!this.animations.length) return;
 
         for (let i = this.animations.length - 1; i >= 0; i--) {
             const anim = this.animations[i];
+
+            if (anim.phase === 'delay') {
+                anim.delayT += delta;
+                if (anim.delayT >= anim.delayDuration) {
+                    anim.phase = 'fall';
+                    anim.fallT = 0;
+                }
+                continue;
+            }
+
+            if (anim.phase === 'fall') {
+                anim.fallT += delta / anim.fallDuration;
+                const progress = Math.min(1, anim.fallT);
+                const eased = progress * progress;
+                anim.sprite.position.lerpVectors(anim.from, anim.from.clone().add(anim.drift), eased);
+                anim.sprite.position.x += Math.sin(progress * Math.PI * anim.windFreq)
+                    * this.modelLoader.modelMaxDim * 0.02 * (1 - eased);
+                anim.sprite.material.rotation = anim.totalRotation * eased * (Math.PI / 180);
+                anim.sprite.material.opacity = anim.baseOpacity * (progress > 0.7 ? (1 - progress) / 0.3 : 1);
+                if (progress >= 1) {
+                    this.animations.splice(i, 1);
+                    anim.onComplete?.(anim.sprite);
+                }
+                continue;
+            }
 
             if (anim.phase === 'hold') {
                 // Fade in while hovering in front of the tree
@@ -108,6 +159,10 @@ export class LeafAnimationSystem {
     }
 
     // Clear all active animations (e.g., when rebuilding leaves)
+    cancel(sprite) {
+        this.animations = this.animations.filter(anim => anim.sprite !== sprite);
+    }
+
     clear() {
         this.animations = [];
     }
