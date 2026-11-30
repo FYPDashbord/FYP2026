@@ -233,9 +233,10 @@ app.use(
 // Pulse screen is public so it can be displayed without an admin session.
 
 // Static files (admin html/css/js from frontend)
-app.use(express.static(path.join(__dirname, '../frontend')));
+app.use('/node_modules', express.static(path.join(__dirname, '../node_modules')));
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 app.use('/assets', express.static(path.join(__dirname, '../assets')));
+app.use(express.static(path.join(__dirname, '../frontend')));
 
 // Wire DB into treeRoutes 
 setTreeDatabase(db);

@@ -248,9 +248,10 @@ app.use(
 );
 
 // Static files
-app.use(express.static(path.join(__dirname, '../frontend')));
+app.use('/node_modules', express.static(path.join(__dirname, '../node_modules')));
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 app.use('/assets', express.static(path.join(__dirname, '../assets')));
+app.use(express.static(path.join(__dirname, '../frontend')));
 
 // Wire DB into tree routes
 setTreeDatabase(db);
