@@ -163,6 +163,17 @@
             </div>
         </header>
 
+        
+        <!-- Live server banner: warnings, countdown, connection lost / back (BY ZHI RUO) -->
+        <div id="live-banner" class="live-banner" style="display: none;" role="status" aria-live="polite">
+            <span class="live-banner-icon" id="live-banner-icon">⚠️</span>
+            <div class="live-banner-text">
+                <strong id="live-banner-title"></strong>
+                <span id="live-banner-detail"></span>
+            </div>
+            <button type="button" class="live-banner-btn" id="live-banner-cancel" style="display: none;" onclick="cancelHibernation()">Cancel hibernation</button>
+        </div>
+
         <!-- Main Content (DONE BY PRETI)-->
         <div class="admin-content">
             <!-- Sidebar -->
@@ -2442,6 +2453,43 @@
                         </div>
                     </div>
                 </div>
+                
+                <!-- Test hibernate now (BY ZHI RUO) -->
+                <div id="hib-test-modal" class="hib-modal-overlay" style="display: none;">
+                    <div class="hib-modal">
+                        <h3>⚠️ Test hibernate now</h3>
+                        <p class="hib-modal-warning">
+                            This computer will <strong>really hibernate</strong>, even if the policy is in Dry Run.
+                            The kiosk server goes offline until you wake it with the power button.
+                            Save your work first.
+                        </p>
+
+                        <div class="form-group">
+                            <label for="hib-test-seconds">Countdown before hibernating</label>
+                            <select id="hib-test-seconds">
+                                <option value="10">10 seconds</option>
+                                <option value="20" selected>20 seconds</option>
+                                <option value="30">30 seconds</option>
+                                <option value="60">1 minute</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="hib-test-password">Your password</label>
+                            <input type="password" id="hib-test-password" autocomplete="current-password">
+                        </div>
+                        <div class="form-group">
+                            <label for="hib-test-confirm">Type HIBERNATE to confirm</label>
+                            <input type="text" id="hib-test-confirm" autocomplete="off" placeholder="HIBERNATE">
+                        </div>
+                        <div class="error-message" id="hib-test-error" style="display: none;"></div>
+
+                        <p class="hib-modal-note">You can cancel during the countdown from the banner at the top of any page.</p>
+                        <div class="hib-modal-actions">
+                            <button type="button" class="btn-secondary" onclick="closeHibernateTestModal()">Close</button>
+                            <button type="button" class="btn-danger" id="hib-test-submit" onclick="submitHibernateTest()">Start countdown</button>
+                        </div>
+                    </div>
+                </div>
 
                 <!-- Theme Settings Page (DONE BY PRETI)-->
                 <div id="theme-settings-page" class="page">
@@ -3867,6 +3915,21 @@
                             in Dry Run mode it just records what would have happened.
                         </p>
 
+                        <!-- Live status + test (BY ZHI RUO) -->
+                        <div class="hib-live-box" id="hib-live-box">
+                            <div class="hib-live-row">
+                                <span class="hib-dot hib-dot-off" id="hib-live-dot"></span>
+                                <span id="hib-live-text">Live connection: connecting...</span>
+                            </div>
+                            <div class="hib-live-row">
+                                <span id="hib-capability-text">Checking whether this computer can hibernate...</span>
+                            </div>
+                            <div class="hib-live-actions">
+                                <button type="button" class="btn-danger" id="hib-test-btn" style="display: none;" onclick="openHibernateTestModal()">Test hibernate now</button>
+                                <button type="button" class="btn-secondary" id="hib-cancel-btn" style="display: none;" onclick="cancelHibernation()">Cancel hibernation</button>
+                            </div>
+                        </div>
+
                         <form id="hibernation-form" onsubmit="event.preventDefault(); saveHibernationPolicy();">
 
                             <!-- Master switch -->
@@ -3987,6 +4050,12 @@
                                 <button type="submit" class="btn-primary" id="hib-save-btn">Save Policy</button>
                             </div>
                             <p class="mode-hint" id="hib-last-updated"></p>
+                            
+                            <!-- Recent hibernation activity, updated live (BY ZHI RUO) -->
+                            <h4 class="hib-activity-title">Recent activity <span class="hib-hint">updates live</span></h4>
+                            <ul class="hib-activity" id="hib-activity">
+                                <li class="hib-activity-empty">No hibernation activity yet.</li>
+                            </ul>
                         </form>
                     </div>
                 </div>
@@ -4167,6 +4236,7 @@
 
             </main>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="/socket.io/socket.io.js"></script>
     <script src="/admin/admin.js"></script>
 </body>
 </html>
