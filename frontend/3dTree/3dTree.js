@@ -791,7 +791,19 @@ class TreeManager {
 
             this.socket.on('tree:update', (data) => {
                 console.log('🌳 Real-time tree update received (3D):', data);
-                // Refresh tree only in live mode (not review mode)
+
+                // Handle parameter updates differently (reload config)
+                if (data.type === 'parameters-update') {
+                    console.log('🌳 Parameter update detected, reloading config...');
+                    this.fetchParameterConfig().then(() => {
+                        this.applyTitleBoxVisibility();
+                        this.applyTreeStageAssets(this.treeStage);
+                        this.refreshTree();
+                    });
+                    return;
+                }
+
+                // Handle new visitor updates (refresh visitor data)
                 if (!this.isReviewMode) {
                     this.fetchVisitorData(this.currentYear).then(() => {
                         this.updateTreeHeading();

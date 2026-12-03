@@ -6548,6 +6548,10 @@ router.post('/parameters/background', auth.requireAdmin, uploadParameterBackgrou
       return res.status(500).json({ success: false, error: 'Failed to save uploaded background setting' });
     }
 
+    // Notify tree pages of parameter update
+    const realtimeHub = require('./realtimeHub');
+    realtimeHub.broadcastTreeUpdate({ type: 'parameters-update', timestamp: new Date().toISOString() });
+
     if (req.session?.user?.username) {
       logAudit('PARAMETER_BACKGROUND_UPLOADED', req.session.user.username, 'config', 'feedbackPageStyle.backgroundCss', req);
     }
@@ -6593,8 +6597,12 @@ router.post('/parameters/leaf', auth.requireAdmin, uploadParameterLeaf.single('l
             console.error('❌ Failed to save parameters config');
             return res.status(500).json({ success: false, error: 'Failed to save leaf image setting' });
         }
-        
+
         console.log('💾 Parameters config saved successfully');
+
+        // Notify tree pages of parameter update
+        const realtimeHub = require('./realtimeHub');
+        realtimeHub.broadcastTreeUpdate({ type: 'parameters-update', timestamp: new Date().toISOString() });
 
         if (req.session?.user?.username) {
             logAudit('PARAMETER_LEAF_UPLOADED', req.session.user.username, 'config', 'visualAssets.leafImage', req);
@@ -6634,9 +6642,13 @@ router.post('/parameters/leaf/revert', auth.requireAdmin, (req, res) => {
             console.error('❌ Failed to save parameters config');
             return res.status(500).json({ success: false, error: 'Failed to revert leaf image' });
         }
-        
+
         console.log('✅ Leaf reverted successfully');
-        
+
+        // Notify tree pages of parameter update
+        const realtimeHub = require('./realtimeHub');
+        realtimeHub.broadcastTreeUpdate({ type: 'parameters-update', timestamp: new Date().toISOString() });
+
         if (req.session?.user?.username) {
             logAudit('PARAMETER_LEAF_REVERTED', req.session.user.username, 'config', 'visualAssets.leafImage', req);
         }
@@ -6729,9 +6741,13 @@ router.post('/parameters/leaf/select', auth.requireAdmin, (req, res) => {
             console.error('❌ Failed to save parameters config');
             return res.status(500).json({ success: false, error: 'Failed to select leaf image' });
         }
-        
+
         console.log('✅ Leaf image selected successfully:', assetPath);
-        
+
+        // Notify tree pages of parameter update
+        const realtimeHub = require('./realtimeHub');
+        realtimeHub.broadcastTreeUpdate({ type: 'parameters-update', timestamp: new Date().toISOString() });
+
         if (req.session?.user?.username) {
             logAudit('PARAMETER_LEAF_SELECTED', req.session.user.username, 'config', 'visualAssets.leafImage', req);
         }
@@ -7054,16 +7070,26 @@ router.put('/parameters', auth.requireAdmin, (req, res) => {
 
     // Save updated config
     const success = parametersConfigStore.writeParametersConfig(config);
-    
+
     if (!success) {
       return res.status(500).json({ success: false, error: 'Failed to save parameters' });
     }
-    
+
+    // Notify all connected tree pages to refresh with new parameters
+    const realtimeHub = require('./realtimeHub');
+    const notifiedCount = realtimeHub.broadcastTreeUpdate({
+      type: 'parameters-update',
+      timestamp: new Date().toISOString()
+    });
+    if (notifiedCount > 0) {
+      console.log(`🌳 Notified ${notifiedCount} tree page(s) of parameter update`);
+    }
+
     // Audit log
     if (req.session?.user?.username) {
       logAudit('PARAMETERS_UPDATED', req.session.user.username, 'config', 'parameters', req);
     }
-    
+
     res.json({ success: true, message: 'Parameters updated successfully', parameters: config });
   } catch (error) {
     if (error.statusCode) {
