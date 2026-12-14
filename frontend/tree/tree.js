@@ -1963,7 +1963,11 @@ class TreeManager {
         if (Number.isInteger(fallOrder) && this.manualDemoFallActive && !this.isReviewMode) {
             fallDelay += 900;
         }
-        const fallDistance = Math.round(Math.max(360, Math.min(window.innerHeight * (0.5 + seededRandom() * 0.32), 760)));
+        const containerRect = this.leavesContainer?.getBoundingClientRect();
+        const containerHeight = containerRect?.height;
+        const fallDistance = containerHeight
+            ? Math.round(Math.max(360, Math.min(containerHeight * (0.5 + seededRandom() * 0.32), 760)))
+            : Math.round(Math.max(360, Math.min(540 * (0.5 + seededRandom() * 0.32), 760)));
         const finalDrift = Math.round(windDirection * (90 + seededRandom() * 230));
         const swayA = Math.round(windDirection * (28 + seededRandom() * 68));
         const swayB = Math.round(windDirection * -(44 + seededRandom() * 96));
@@ -2073,8 +2077,15 @@ class TreeManager {
             ? 0.08
             : Math.min(index * 0.07 + random() * 0.12, 0.64);
         const containerRect = this.leavesContainer?.getBoundingClientRect();
-        const containerWidth = containerRect?.width || window.innerWidth || 1920;
-        const containerHeight = containerRect?.height || window.innerHeight || 1080;
+        const containerWidth = containerRect?.width;
+        const containerHeight = containerRect?.height;
+
+        // Handle missing container dimensions safely
+        if (!containerWidth || !containerHeight) {
+            console.warn('Container dimensions not available, skipping leaf positioning');
+            return;
+        }
+
         const finalCenterX = (position?.x || 0) + (leafSize / 2);
         const finalCenterY = (position?.y || 0) + (leafSize / 2);
         const startCenterX = isDemoLanding
