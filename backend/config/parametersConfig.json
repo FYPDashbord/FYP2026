@@ -82,7 +82,7 @@
     "leafAnimationDuration": 0,
     "leafFallThreshold": 0,
     "leafFallDuration": 0,
-    "leafDisplayScale": 1.15,
+    "leafDisplayScale": 1,
     "vipLeafDisplayScale": 1,
     "showTitleBox": true,
     "leafThresholds": {

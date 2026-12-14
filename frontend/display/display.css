@@ -48,22 +48,34 @@ iframe {
     display: block;
 }
 
+/* Custom layout mode - absolute positioning */
+.display-container.custom-layout {
+    position: relative;
+    grid-template-columns: none;
+    grid-template-rows: none;
+}
+
+.display-container.custom-layout .panel {
+    position: absolute;
+    border: none;
+}
+
 /* Ultrawide display support (7m x 2m) */
 @media (min-aspect-ratio: 3/1) {
-    .display-container {
+    .display-container:not(.custom-layout) {
         grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.8fr);
     }
 }
 
 /* Responsive for smaller screens */
 @media (max-width: 1400px) {
-    .display-container {
+    .display-container:not(.custom-layout) {
         grid-template-columns: 1fr 1fr;
     }
 }
 
 @media (max-width: 1024px) {
-    .display-container {
+    .display-container:not(.custom-layout) {
         grid-template-columns: 1fr;
         grid-template-rows: 1fr 1fr;
     }

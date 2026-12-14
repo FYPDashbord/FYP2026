@@ -1,0 +1,600 @@
+// Layout Editor - Graphical Canvas for Positioning Elements
+// ZS CHANGE SUMMARY (DONE BY ZS)
+// ============================================================
+//
+// 1. DRAG AND DROP FUNCTIONALITY
+//    dragElement()                   - Enable drag for canvas elements
+//    handleDragStart()              - Handle palette item drag start
+//    handleDragOver()               - Handle canvas drag over
+//    handleDrop()                   - Handle element drop on canvas
+//
+// 2. RESIZE FUNCTIONALITY
+//    makeResizable()                - Add resize handles to elements
+//    handleResize()                 - Handle element resize
+//
+// 3. LAYOUT MANAGEMENT
+//    saveLayout()                   - Save current layout to server
+//    loadLayout()                   - Load layout from server
+//    resetCanvas()                  - Clear all elements from canvas
+//
+// 4. CANVAS CONTROLS
+//    zoomIn(), zoomOut(), zoomReset() - Canvas zoom controls
+//    snapToGrid toggle              - Enable/disable grid snapping
+//    showGuides toggle             - Show/hide grid overlay
+//
+// FIND COMMAND
+//    rg -n "ZS CHANGE SUMMARY|DONE BY ZS" frontend backend
+// ============================================================
+
+// State
+let elements = [];
+let selectedElement = null;
+let zoomLevel = 1;
+let snapToGrid = true;
+let showGuides = true;
+let canvasWidth = 1920;
+let canvasHeight = 1080;
+let isDragging = false;
+let isResizing = false;
+let dragOffset = { x: 0, y: 0 };
+
+// Element type configurations
+const elementTypes = {
+    pulse: { label: 'Pulse Dashboard', icon: '💓', defaultWidth: 600, defaultHeight: 500, url: '/pulse/pulse.html' },
+    tree: { label: 'Digital Tree', icon: '🌳', defaultWidth: 800, defaultHeight: 600, url: '/tree/tree.html' },
+    '3dtree': { label: '3D Tree', icon: '🌲', defaultWidth: 800, defaultHeight: 600, url: '/3dTree/3dTree.html' },
+    pledgeboard: { label: 'Pledgeboard', icon: '📜', defaultWidth: 500, defaultHeight: 400, url: '/pledgeboard/Pledgeboard.html' }
+};
+
+// DOM Elements
+const canvas = document.getElementById('layoutCanvas');
+const paletteItems = document.querySelectorAll('.palette-item');
+const zoomLevelDisplay = document.getElementById('zoomLevel');
+const canvasSizeInfo = document.getElementById('canvasSizeInfo');
+const propertiesContent = document.getElementById('propertiesContent');
+const savedLayoutsList = document.getElementById('savedLayoutsList');
+
+// Initialize
+document.addEventListener('DOMContentLoaded', () => {
+    initializeCanvas();
+    initializePalette();
+    initializeToolbar();
+    initializeControls();
+    loadSavedLayoutsList();
+});
+
+function initializeCanvas() {
+    canvas.style.width = canvasWidth + 'px';
+    canvas.style.height = canvasHeight + 'px';
+    canvasSizeInfo.textContent = `${canvasWidth} x ${canvasHeight}`;
+
+    // Handle drag over
+    canvas.addEventListener('dragover', handleDragOver);
+    canvas.addEventListener('drop', handleDrop);
+
+    // Handle click for selection
+    canvas.addEventListener('click', (e) => {
+        if (e.target === canvas || e.target.classList.contains('grid-overlay')) {
+            deselectElement();
+        }
+    });
+}
+
+function initializePalette() {
+    paletteItems.forEach(item => {
+        item.addEventListener('dragstart', handleDragStart);
+    });
+}
+
+function initializeToolbar() {
+    document.getElementById('zoomIn').addEventListener('click', () => zoomIn());
+    document.getElementById('zoomOut').addEventListener('click', () => zoomOut());
+    document.getElementById('zoomReset').addEventListener('click', () => zoomReset());
+    document.getElementById('snapToGrid').addEventListener('click', toggleSnapToGrid);
+    document.getElementById('showGuides').addEventListener('click', toggleShowGuides);
+}
+
+function initializeControls() {
+    document.getElementById('displayPreset').addEventListener('change', handlePresetChange);
+    document.getElementById('applyCanvasSize').addEventListener('click', applyCanvasSize);
+    document.getElementById('saveLayout').addEventListener('click', saveLayout);
+    document.getElementById('loadLayout').addEventListener('click', () => loadLayout('default'));
+    document.getElementById('resetLayout').addEventListener('click', resetCanvas);
+    document.getElementById('previewLayout').addEventListener('click', previewLayout);
+}
+
+// Drag and Drop
+function handleDragStart(e) {
+    const type = e.target.closest('.palette-item').dataset.type;
+    e.dataTransfer.setData('elementType', type);
+    e.dataTransfer.effectAllowed = 'copy';
+}
+
+function handleDragOver(e) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+}
+
+function handleDrop(e) {
+    e.preventDefault();
+    const type = e.dataTransfer.getData('elementType');
+    if (!type || !elementTypes[type]) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / zoomLevel;
+    const y = (e.clientY - rect.top) / zoomLevel;
+
+    createCanvasElement(type, x, y);
+}
+
+function createCanvasElement(type, x, y) {
+    const config = elementTypes[type];
+    const id = 'element-' + Date.now();
+
+    const element = document.createElement('div');
+    element.className = 'canvas-element';
+    element.id = id;
+    element.dataset.type = type;
+    element.style.left = snapToGrid ? snapValue(x) + 'px' : x + 'px';
+    element.style.top = snapToGrid ? snapValue(y) + 'px' : y + 'px';
+    element.style.width = config.defaultWidth + 'px';
+    element.style.height = config.defaultHeight + 'px';
+
+    // Add label
+    const label = document.createElement('span');
+    label.className = 'element-label';
+    label.textContent = config.icon + ' ' + config.label;
+    element.appendChild(label);
+
+    // Add resize handles
+    const positions = ['se', 'sw', 'ne', 'nw'];
+    positions.forEach(pos => {
+        const handle = document.createElement('div');
+        handle.className = `resize-handle ${pos}`;
+        handle.dataset.position = pos;
+        element.appendChild(handle);
+    });
+
+    canvas.appendChild(element);
+
+    // Make draggable and resizable
+    makeDraggable(element);
+    makeResizable(element);
+
+    // Add to elements array
+    elements.push({
+        id,
+        type,
+        x: parseInt(element.style.left),
+        y: parseInt(element.style.top),
+        width: config.defaultWidth,
+        height: config.defaultHeight
+    });
+
+    // Select the new element
+    selectElement(element);
+}
+
+function makeDraggable(element) {
+    element.addEventListener('mousedown', (e) => {
+        if (e.target.classList.contains('resize-handle')) return;
+        
+        isDragging = true;
+        selectElement(element);
+
+        const rect = canvas.getBoundingClientRect();
+        dragOffset.x = (e.clientX - rect.left) / zoomLevel - parseInt(element.style.left);
+        dragOffset.y = (e.clientY - rect.top) / zoomLevel - parseInt(element.style.top);
+
+        const moveHandler = (e) => {
+            if (!isDragging) return;
+
+            const rect = canvas.getBoundingClientRect();
+            let newX = (e.clientX - rect.left) / zoomLevel - dragOffset.x;
+            let newY = (e.clientY - rect.top) / zoomLevel - dragOffset.y;
+
+            // Boundary check
+            const elementWidth = parseInt(element.style.width);
+            const elementHeight = parseInt(element.style.height);
+            newX = Math.max(0, Math.min(newX, canvasWidth - elementWidth));
+            newY = Math.max(0, Math.min(newY, canvasHeight - elementHeight));
+
+            if (snapToGrid) {
+                newX = snapValue(newX);
+                newY = snapValue(newY);
+            }
+
+            element.style.left = newX + 'px';
+            element.style.top = newY + 'px';
+
+            updateElementData(element.id, { x: newX, y: newY });
+        };
+
+        const upHandler = () => {
+            isDragging = false;
+            document.removeEventListener('mousemove', moveHandler);
+            document.removeEventListener('mouseup', upHandler);
+        };
+
+        document.addEventListener('mousemove', moveHandler);
+        document.addEventListener('mouseup', upHandler);
+    });
+}
+
+function makeResizable(element) {
+    const handles = element.querySelectorAll('.resize-handle');
+    handles.forEach(handle => {
+        handle.addEventListener('mousedown', (e) => {
+            e.stopPropagation();
+            isResizing = true;
+            const position = handle.dataset.position;
+            const startX = e.clientX;
+            const startY = e.clientY;
+            const startWidth = parseInt(element.style.width);
+            const startHeight = parseInt(element.style.height);
+            const startLeft = parseInt(element.style.left);
+            const startTop = parseInt(element.style.top);
+
+            const moveHandler = (e) => {
+                if (!isResizing) return;
+
+                const dx = (e.clientX - startX) / zoomLevel;
+                const dy = (e.clientY - startY) / zoomLevel;
+
+                let newWidth = startWidth;
+                let newHeight = startHeight;
+                let newLeft = startLeft;
+                let newTop = startTop;
+
+                if (position.includes('e')) {
+                    newWidth = Math.max(100, startWidth + dx);
+                }
+                if (position.includes('w')) {
+                    newWidth = Math.max(100, startWidth - dx);
+                    newLeft = startLeft + dx;
+                }
+                if (position.includes('s')) {
+                    newHeight = Math.max(100, startHeight + dy);
+                }
+                if (position.includes('n')) {
+                    newHeight = Math.max(100, startHeight - dy);
+                    newTop = startTop + dy;
+                }
+
+                if (snapToGrid) {
+                    newWidth = snapValue(newWidth);
+                    newHeight = snapValue(newHeight);
+                    newLeft = snapValue(newLeft);
+                    newTop = snapValue(newTop);
+                }
+
+                element.style.width = newWidth + 'px';
+                element.style.height = newHeight + 'px';
+                element.style.left = newLeft + 'px';
+                element.style.top = newTop + 'px';
+
+                updateElementData(element.id, {
+                    width: newWidth,
+                    height: newHeight,
+                    x: newLeft,
+                    y: newTop
+                });
+            };
+
+            const upHandler = () => {
+                isResizing = false;
+                document.removeEventListener('mousemove', moveHandler);
+                document.removeEventListener('mouseup', upHandler);
+            };
+
+            document.addEventListener('mousemove', moveHandler);
+            document.addEventListener('mouseup', upHandler);
+        });
+    });
+}
+
+function snapValue(value) {
+    return Math.round(value / 20) * 20;
+}
+
+// Selection
+function selectElement(element) {
+    deselectElement();
+    selectedElement = element;
+    element.classList.add('selected');
+    showProperties(element);
+}
+
+function deselectElement() {
+    if (selectedElement) {
+        selectedElement.classList.remove('selected');
+        selectedElement = null;
+    }
+    hideProperties();
+}
+
+// Properties Panel
+function showProperties(element) {
+    const type = element.dataset.type;
+    const config = elementTypes[type];
+
+    propertiesContent.innerHTML = `
+        <div class="property-row">
+            <label>Type</label>
+            <span>${config.label}</span>
+        </div>
+        <div class="property-row">
+            <label>X Position</label>
+            <input type="number" id="propX" value="${parseInt(element.style.left)}">
+        </div>
+        <div class="property-row">
+            <label>Y Position</label>
+            <input type="number" id="propY" value="${parseInt(element.style.top)}">
+        </div>
+        <div class="property-row">
+            <label>Width</label>
+            <input type="number" id="propWidth" value="${parseInt(element.style.width)}">
+        </div>
+        <div class="property-row">
+            <label>Height</label>
+            <input type="number" id="propHeight" value="${parseInt(element.style.height)}">
+        </div>
+        <div class="property-row">
+            <label>Z-Index</label>
+            <input type="number" id="propZIndex" value="${element.style.zIndex || 1}">
+        </div>
+        <button class="btn btn-primary" onclick="applyProperties()">Apply</button>
+        <button class="btn btn-danger" onclick="deleteSelectedElement()">Delete</button>
+    `;
+
+    // Add event listeners
+    document.getElementById('propX').addEventListener('change', (e) => {
+        element.style.left = e.target.value + 'px';
+        updateElementData(element.id, { x: parseInt(e.target.value) });
+    });
+    document.getElementById('propY').addEventListener('change', (e) => {
+        element.style.top = e.target.value + 'px';
+        updateElementData(element.id, { y: parseInt(e.target.value) });
+    });
+    document.getElementById('propWidth').addEventListener('change', (e) => {
+        element.style.width = e.target.value + 'px';
+        updateElementData(element.id, { width: parseInt(e.target.value) });
+    });
+    document.getElementById('propHeight').addEventListener('change', (e) => {
+        element.style.height = e.target.value + 'px';
+        updateElementData(element.id, { height: parseInt(e.target.value) });
+    });
+    document.getElementById('propZIndex').addEventListener('change', (e) => {
+        element.style.zIndex = e.target.value;
+    });
+}
+
+function hideProperties() {
+    propertiesContent.innerHTML = '<p class="empty-state">Select an element to edit properties</p>';
+}
+
+function applyProperties() {
+    if (!selectedElement) return;
+    // Properties are applied in real-time via event listeners
+}
+
+function deleteSelectedElement() {
+    if (!selectedElement) return;
+    const id = selectedElement.id;
+    selectedElement.remove();
+    elements = elements.filter(el => el.id !== id);
+    selectedElement = null;
+    hideProperties();
+}
+
+function updateElementData(id, updates) {
+    const index = elements.findIndex(el => el.id === id);
+    if (index !== -1) {
+        elements[index] = { ...elements[index], ...updates };
+    }
+}
+
+// Canvas Controls
+function zoomIn() {
+    zoomLevel = Math.min(zoomLevel + 0.1, 2);
+    applyZoom();
+}
+
+function zoomOut() {
+    zoomLevel = Math.max(zoomLevel - 0.1, 0.5);
+    applyZoom();
+}
+
+function zoomReset() {
+    zoomLevel = 1;
+    applyZoom();
+}
+
+function applyZoom() {
+    canvas.style.transform = `scale(${zoomLevel})`;
+    zoomLevelDisplay.textContent = Math.round(zoomLevel * 100) + '%';
+}
+
+function toggleSnapToGrid() {
+    snapToGrid = !snapToGrid;
+    document.getElementById('snapToGrid').classList.toggle('active', snapToGrid);
+}
+
+function toggleShowGuides() {
+    showGuides = !showGuides;
+    document.getElementById('showGuides').classList.toggle('active', showGuides);
+    canvas.classList.toggle('show-guides', showGuides);
+    canvas.classList.toggle('hide-guides', !showGuides);
+}
+
+// Layout Controls
+function handlePresetChange(e) {
+    const preset = e.target.value;
+    switch (preset) {
+        case 'standard':
+            setCanvasSize(1920, 1080);
+            break;
+        case 'ultrawide':
+            setCanvasSize(7680, 2160);
+            break;
+        case 'dual-screen':
+            setCanvasSize(3840, 1080);
+            break;
+        case 'custom':
+            // Let user manually set size
+            break;
+    }
+}
+
+function setCanvasSize(width, height) {
+    document.getElementById('canvasWidth').value = width;
+    document.getElementById('canvasHeight').value = height;
+    applyCanvasSize();
+}
+
+function applyCanvasSize() {
+    canvasWidth = parseInt(document.getElementById('canvasWidth').value) || 1920;
+    canvasHeight = parseInt(document.getElementById('canvasHeight').value) || 1080;
+    canvas.style.width = canvasWidth + 'px';
+    canvas.style.height = canvasHeight + 'px';
+    canvasSizeInfo.textContent = `${canvasWidth} x ${canvasHeight}`;
+}
+
+// Layout Management
+async function saveLayout() {
+    const layoutName = prompt('Enter layout name:', 'My Layout');
+    if (!layoutName) return;
+
+    const layout = {
+        name: layoutName,
+        canvasWidth,
+        canvasHeight,
+        elements: elements.map(el => ({
+            type: el.type,
+            x: el.x,
+            y: el.y,
+            width: el.width,
+            height: el.height
+        }))
+    };
+
+    try {
+        const response = await fetch('/api/admin/layout-editor', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(layout)
+        });
+
+        if (response.ok) {
+            alert('Layout saved successfully!');
+            loadSavedLayoutsList();
+        } else {
+            alert('Failed to save layout');
+        }
+    } catch (error) {
+        console.error('Error saving layout:', error);
+        alert('Error saving layout');
+    }
+}
+
+async function loadLayout(name) {
+    try {
+        const response = await fetch(`/api/admin/layout-editor/${name}`);
+        if (!response.ok) {
+            alert('Layout not found');
+            return;
+        }
+
+        const layout = await response.json();
+        applyLayout(layout);
+    } catch (error) {
+        console.error('Error loading layout:', error);
+        alert('Error loading layout');
+    }
+}
+
+function applyLayout(layout) {
+    resetCanvas();
+
+    canvasWidth = layout.canvasWidth;
+    canvasHeight = layout.canvasHeight;
+    canvas.style.width = canvasWidth + 'px';
+    canvas.style.height = canvasHeight + 'px';
+    document.getElementById('canvasWidth').value = canvasWidth;
+    document.getElementById('canvasHeight').value = canvasHeight;
+    canvasSizeInfo.textContent = `${canvasWidth} x ${canvasHeight}`;
+
+    layout.elements.forEach(el => {
+        createCanvasElement(el.type, el.x, el.y);
+        const element = document.getElementById(elements[elements.length - 1].id);
+        if (element) {
+            element.style.width = el.width + 'px';
+            element.style.height = el.height + 'px';
+        }
+    });
+}
+
+function resetCanvas() {
+    canvas.querySelectorAll('.canvas-element').forEach(el => el.remove());
+    elements = [];
+    selectedElement = null;
+    hideProperties();
+}
+
+function previewLayout() {
+    // Open the display page with current layout
+    const layoutData = encodeURIComponent(JSON.stringify({
+        canvasWidth,
+        canvasHeight,
+        elements
+    }));
+    window.open(`/display?layout=${layoutData}`, '_blank');
+}
+
+async function loadSavedLayoutsList() {
+    try {
+        const response = await fetch('/api/admin/layout-editor');
+        if (!response.ok) return;
+
+        const layouts = await response.json();
+        renderSavedLayoutsList(layouts);
+    } catch (error) {
+        console.error('Error loading layouts list:', error);
+    }
+}
+
+function renderSavedLayoutsList(layouts) {
+    if (!layouts || layouts.length === 0) {
+        savedLayoutsList.innerHTML = '<p class="empty-state">No saved layouts</p>';
+        return;
+    }
+
+    savedLayoutsList.innerHTML = layouts.map(layout => `
+        <div class="saved-item">
+            <span>${layout.name}</span>
+            <div class="saved-item-actions">
+                <button class="btn-load" onclick="loadLayout('${layout.name}')">Load</button>
+                <button class="btn-delete" onclick="deleteLayout('${layout.name}')">Delete</button>
+            </div>
+        </div>
+    `).join('');
+}
+
+async function deleteLayout(name) {
+    if (!confirm(`Delete layout "${name}"?`)) return;
+
+    try {
+        const response = await fetch(`/api/admin/layout-editor/${name}`, {
+            method: 'DELETE'
+        });
+
+        if (response.ok) {
+            loadSavedLayoutsList();
+        } else {
+            alert('Failed to delete layout');
+        }
+    } catch (error) {
+        console.error('Error deleting layout:', error);
+        alert('Error deleting layout');
+    }
+}

@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Layout Editor - Display Configuration</title>
+    <link rel="stylesheet" href="layout-editor.css">
+</head>
+<body>
+    <div class="layout-editor-container">
+        <!-- Sidebar -->
+        <aside class="editor-sidebar">
+            <div class="sidebar-header">
+                <h2>Layout Editor</h2>
+                <p>Drag and position elements for display</p>
+            </div>
+
+            <!-- Elements Palette -->
+            <div class="palette-section">
+                <h3>Available Elements</h3>
+                <div class="element-palette">
+                    <div class="palette-item" data-type="pulse" draggable="true">
+                        <span class="palette-icon">💓</span>
+                        <span class="palette-label">Pulse Dashboard</span>
+                    </div>
+                    <div class="palette-item" data-type="tree" draggable="true">
+                        <span class="palette-icon">🌳</span>
+                        <span class="palette-label">Digital Tree</span>
+                    </div>
+                    <div class="palette-item" data-type="3dtree" draggable="true">
+                        <span class="palette-icon">🌲</span>
+                        <span class="palette-label">3D Tree</span>
+                    </div>
+                    <div class="palette-item" data-type="pledgeboard" draggable="true">
+                        <span class="palette-icon">📜</span>
+                        <span class="palette-label">Pledgeboard</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Layout Controls -->
+            <div class="controls-section">
+                <h3>Layout Controls</h3>
+                <div class="control-group">
+                    <label for="displayPreset">Display Preset</label>
+                    <select id="displayPreset">
+                        <option value="standard">Standard (16:9)</option>
+                        <option value="ultrawide">Ultrawide (7m x 2m)</option>
+                        <option value="dual-screen">Dual Screen</option>
+                        <option value="custom">Custom</option>
+                    </select>
+                </div>
+                <div class="control-group">
+                    <label for="canvasWidth">Canvas Width (px)</label>
+                    <input type="number" id="canvasWidth" value="1920" min="800" max="7680">
+                </div>
+                <div class="control-group">
+                    <label for="canvasHeight">Canvas Height (px)</label>
+                    <input type="number" id="canvasHeight" value="1080" min="600" max="2160">
+                </div>
+                <button id="applyCanvasSize" class="btn btn-secondary">Apply Size</button>
+            </div>
+
+            <!-- Layout Actions -->
+            <div class="actions-section">
+                <h3>Actions</h3>
+                <button id="saveLayout" class="btn btn-primary">Save Layout</button>
+                <button id="loadLayout" class="btn btn-secondary">Load Layout</button>
+                <button id="resetLayout" class="btn btn-danger">Reset Canvas</button>
+                <button id="previewLayout" class="btn btn-success">Preview Display</button>
+            </div>
+
+            <!-- Saved Layouts -->
+            <div class="saved-section">
+                <h3>Saved Layouts</h3>
+                <div id="savedLayoutsList" class="saved-list">
+                    <p class="empty-state">No saved layouts</p>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Canvas Area -->
+        <main class="editor-main">
+            <div class="canvas-toolbar">
+                <div class="toolbar-group">
+                    <button id="zoomIn" class="toolbar-btn" title="Zoom In">➕</button>
+                    <button id="zoomOut" class="toolbar-btn" title="Zoom Out">➖</button>
+                    <button id="zoomReset" class="toolbar-btn" title="Reset Zoom">🔄</button>
+                </div>
+                <div class="toolbar-group">
+                    <button id="snapToGrid" class="toolbar-btn active" title="Snap to Grid">📐</button>
+                    <button id="showGuides" class="toolbar-btn active" title="Show Guides">📏</button>
+                </div>
+                <div class="toolbar-info">
+                    <span id="zoomLevel">100%</span>
+                    <span id="canvasSizeInfo">1920 x 1080</span>
+                </div>
+            </div>
+
+            <div class="canvas-wrapper">
+                <div id="layoutCanvas" class="layout-canvas">
+                    <!-- Grid overlay -->
+                    <div class="grid-overlay"></div>
+                    <!-- Elements will be dropped here -->
+                </div>
+            </div>
+
+            <!-- Properties Panel -->
+            <aside class="properties-panel" id="propertiesPanel">
+                <h3>Element Properties</h3>
+                <div id="propertiesContent" class="properties-content">
+                    <p class="empty-state">Select an element to edit properties</p>
+                </div>
+            </aside>
+        </main>
+    </div>
+
+    <script src="layout-editor.js"></script>
+</body>
+</html>

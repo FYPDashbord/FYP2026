@@ -90,6 +90,19 @@
 // FIND COMMAND
 //    rg -n "YU KANG CHANGE SUMMARY|DONE BY YU KANG" frontend backend
 // ============================================================
+// ZS CHANGE SUMMARY (DONE BY ZS)
+// ============================================================
+//
+// 1. LAYOUT EDITOR ADMIN API
+//    const layoutStore                - Layout configuration JSON storage helper import (DONE BY ZS)
+//    GET /layout-editor               - Get all saved display layouts (DONE BY ZS)
+//    POST /layout-editor              - Save a new display layout configuration (DONE BY ZS)
+//    GET /layout-editor/:name         - Get a specific layout by name (DONE BY ZS)
+//    DELETE /layout-editor/:name      - Delete a layout by name (DONE BY ZS)
+//
+// FIND COMMAND
+//    rg -n "ZS CHANGE SUMMARY|DONE BY ZS" frontend backend
+// ============================================================
 
 
 // ============================================================
@@ -268,6 +281,7 @@ const assetStore = require('./assetStore');
 const parametersConfigStore = require('./parametersConfigStore');
 const dataRetentionCleanup = require('./dataRetentionCleanup');
 const feedbackAnalysisCacheStore = require('./feedbackAnalysisCacheStore');
+const layoutStore = require('./layoutStore');
 
 
 //AI for sentiment analysis testing (Done by Yu Kang)
@@ -8680,6 +8694,86 @@ router.get('/kiosk-status', auth.requireAuth, (req, res) => {
             health
     });
   });
+});
+
+// ==================== LAYOUT EDITOR ROUTES (DONE BY ZS) ====================
+
+// GET /api/admin/layout-editor
+// Get all saved display layouts
+router.get('/layout-editor', auth.requireAuth, (req, res) => {
+    try {
+        const layouts = layoutStore.getAllLayouts();
+        res.json(layouts);
+    } catch (error) {
+        console.error('Error getting layouts:', error);
+        res.status(500).json({ error: 'Failed to get layouts' });
+    }
+});
+
+// POST /api/admin/layout-editor
+// Save a new display layout configuration
+router.post('/layout-editor', auth.requireAuth, (req, res) => {
+    try {
+        const { name, canvasWidth, canvasHeight, elements } = req.body;
+
+        if (!name) {
+            return res.status(400).json({ error: 'Layout name is required' });
+        }
+
+        const layout = {
+            name,
+            canvasWidth: canvasWidth || 1920,
+            canvasHeight: canvasHeight || 1080,
+            elements: elements || [],
+            createdAt: new Date().toISOString(),
+            createdBy: req.session.username || 'unknown'
+        };
+
+        const success = layoutStore.saveLayout(layout);
+
+        if (success) {
+            res.json({ success: true, layout });
+        } else {
+            res.status(500).json({ error: 'Failed to save layout' });
+        }
+    } catch (error) {
+        console.error('Error saving layout:', error);
+        res.status(500).json({ error: 'Failed to save layout' });
+    }
+});
+
+// GET /api/admin/layout-editor/:name
+// Get a specific layout by name
+router.get('/layout-editor/:name', auth.requireAuth, (req, res) => {
+    try {
+        const layout = layoutStore.getLayout(req.params.name);
+
+        if (!layout) {
+            return res.status(404).json({ error: 'Layout not found' });
+        }
+
+        res.json(layout);
+    } catch (error) {
+        console.error('Error getting layout:', error);
+        res.status(500).json({ error: 'Failed to get layout' });
+    }
+});
+
+// DELETE /api/admin/layout-editor/:name
+// Delete a layout by name
+router.delete('/layout-editor/:name', auth.requireAuth, (req, res) => {
+    try {
+        const success = layoutStore.deleteLayout(req.params.name);
+
+        if (success) {
+            res.json({ success: true, message: 'Layout deleted' });
+        } else {
+            res.status(404).json({ error: 'Layout not found' });
+        }
+    } catch (error) {
+        console.error('Error deleting layout:', error);
+        res.status(500).json({ error: 'Failed to delete layout' });
+    }
 });
 
 module.exports = router;

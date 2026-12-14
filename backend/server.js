@@ -124,6 +124,7 @@
 //    app.get('/3dTree'                - Serve 3D tree HTML page (DONE BY Yu Kang)
 //    app.get('/pulse'                 - Serve pulse dashboard HTML page (DONE BY XY)
 //    app.get('/display'               - Serve combined display page (Pulse + Tree side-by-side)
+//    app.get('/layout-editor'         - Serve layout editor page (graphical canvas) (DONE BY ZS)
 //    app.get('/'                      - Redirect root to /feedback (DONE BY PRETI)
 //
 // 7. SERVER STARTUP FUNCTIONS
@@ -607,6 +608,11 @@ app.get('/display', (req, res) => {
     res.sendFile(path.join(__dirname, '../frontend/display/display.html'));
 });
 
+// Layout editor page - Graphical canvas for positioning elements
+app.get('/layout-editor', (req, res) => {
+    res.sendFile(path.join(__dirname, '../frontend/layout-editor/layout-editor.html'));
+});
+
 // Default redirect
 app.get('/', (req, res) => {
     res.redirect('/feedback');
@@ -690,6 +696,7 @@ function printServerInfo(isHttps) {
     console.log(`🌳 3D Tree: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/3dTree`);
     console.log(`💓 Pulse: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/pulse`);
     console.log(`🖥️  Combined Display: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/display`);
+    console.log(`🎨 Layout Editor: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/layout-editor`);
     console.log(`⚙️  Admin: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/admin`);
     console.log(`📦 Data Export: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/api/admin/data-export`); 
     console.log(`📅 Started: ${new Date().toLocaleString('en-SG', { timeZone: 'Asia/Singapore' })}`);
