@@ -45,6 +45,18 @@
 // FIND COMMAND
 //    rg -n "XY CHANGE SUMMARY|DONE BY XY" frontend backend
 // ============================================================
+// ZS CHANGE SUMMARY (DONE BY ZS)
+// ============================================================
+//
+// 1. COMBINED DISPLAY ROUTE
+//    app.get('/display')              - Serve combined display page with Pulse and Tree side-by-side
+//    frontend/display/display.html    - Combined view container with two iframes
+//    frontend/display/display.css     - Side-by-side layout CSS with ultrawide support
+//    frontend/display/display.js      - Combined view JavaScript for future enhancements
+//
+// FIND COMMAND
+//    rg -n "ZS CHANGE SUMMARY|DONE BY ZS" frontend backend
+// ============================================================
 
 // ============================================================
 // SERVER.JS - TABLE OF CONTENTS (CTRL+F SEARCHABLE)
@@ -110,6 +122,8 @@
 //    app.get('/pledgeboard'           - Serve pledgeboard HTML page (DONE BY PRETI)
 //    app.get('/tree'                  - Serve tree HTML page (DONE BY PRETI)
 //    app.get('/3dTree'                - Serve 3D tree HTML page (DONE BY Yu Kang)
+//    app.get('/pulse'                 - Serve pulse dashboard HTML page (DONE BY XY)
+//    app.get('/display'               - Serve combined display page (Pulse + Tree side-by-side)
 //    app.get('/'                      - Redirect root to /feedback (DONE BY PRETI)
 //
 // 7. SERVER STARTUP FUNCTIONS
@@ -588,6 +602,11 @@ app.get('/pulse', (req, res) => {
     res.sendFile(path.join(__dirname, '../frontend/pulse/pulse.html'));
 });
 
+// Combined display page - Pulse and Tree side-by-side
+app.get('/display', (req, res) => {
+    res.sendFile(path.join(__dirname, '../frontend/display/display.html'));
+});
+
 // Default redirect
 app.get('/', (req, res) => {
     res.redirect('/feedback');
@@ -669,6 +688,8 @@ function printServerInfo(isHttps) {
     console.log(`🏆 Pledgeboard: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/pledgeboard`);
     console.log(`🌳 Tree: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/tree`);
     console.log(`🌳 3D Tree: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/3dTree`);
+    console.log(`💓 Pulse: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/pulse`);
+    console.log(`🖥️  Combined Display: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/display`);
     console.log(`⚙️  Admin: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/admin`);
     console.log(`📦 Data Export: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/api/admin/data-export`); 
     console.log(`📅 Started: ${new Date().toLocaleString('en-SG', { timeZone: 'Asia/Singapore' })}`);
@@ -690,6 +711,7 @@ function printServerInfo(isHttps) {
     console.log('\n📱 Mobile Access (QR Code URLs):');
     console.log(`   Feedback: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/feedback`);
     console.log(`   Pledgeboard: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/pledgeboard`);
+    console.log(`   Combined Display: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/display`);
     console.log(`   QR API: ${isHttps ? 'https' : 'http'}://${localIP}:${PORT}/api/generate-qr`);
     
     // Platform-specific tips

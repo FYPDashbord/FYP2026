@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Combined Display - Pulse & Tree</title>
+    <link rel="stylesheet" href="display.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/MotionPathPlugin.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/PhysicsPropsPlugin.min.js"></script>
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+</head>
+<body>
+    <div class="display-container">
+        <!-- Pulse Panel (Left) -->
+        <div class="panel pulse-panel" id="pulsePanel">
+            <iframe id="pulseFrame" src="/pulse/pulse.html" title="Pulse Dashboard"></iframe>
+        </div>
+
+        <!-- Tree Panel (Right) -->
+        <div class="panel tree-panel" id="treePanel">
+            <iframe id="treeFrame" src="/tree/tree.html" title="Digital Tree"></iframe>
+        </div>
+    </div>
+
+    <script src="display.js" defer></script>
+</body>
+</html>
