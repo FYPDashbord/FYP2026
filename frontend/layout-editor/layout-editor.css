@@ -18,7 +18,7 @@ body {
     width: 100vw;
     height: 100vh;
     display: grid;
-    grid-template-columns: 280px 1fr 280px;
+    grid-template-columns: 280px 1fr 240px;
     gap: 0;
 }
 
@@ -372,11 +372,13 @@ body {
     pointer-events: none;
 }
 
-/* Properties Panel */
+/* Properties Panel (Right Sidebar) */
 .properties-panel {
     background: #1e293b;
     border-left: 1px solid #334155;
     overflow-y: auto;
+    display: flex;
+    flex-direction: column;
 }
 
 .properties-panel h3 {
