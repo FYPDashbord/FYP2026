@@ -40,10 +40,10 @@ let dragOffset = { x: 0, y: 0 };
 
 // Element type configurations
 const elementTypes = {
-    pulse: { label: 'Pulse Dashboard', icon: '💓', defaultWidth: 600, defaultHeight: 500, url: '/pulse/pulse.html' },
-    tree: { label: 'Digital Tree', icon: '🌳', defaultWidth: 800, defaultHeight: 600, url: '/tree/tree.html' },
-    '3dtree': { label: '3D Tree', icon: '🌲', defaultWidth: 800, defaultHeight: 600, url: '/3dTree/3dTree.html' },
-    pledgeboard: { label: 'Pledgeboard', icon: '📜', defaultWidth: 500, defaultHeight: 400, url: '/pledgeboard/Pledgeboard.html' }
+    pulse: { label: 'Pulse Dashboard', icon: '💓', defaultWidth: 600, defaultHeight: 500, url: '/pulse/pulse.html', minWidth: 300, minHeight: 300, maxWidth: 1920, maxHeight: 1080 },
+    tree: { label: 'Digital Tree', icon: '🌳', defaultWidth: 800, defaultHeight: 600, url: '/tree/tree.html', minWidth: 400, minHeight: 400, maxWidth: 1920, maxHeight: 1080 },
+    '3dtree': { label: '3D Tree', icon: '🌲', defaultWidth: 800, defaultHeight: 600, url: '/3dTree/3dTree.html', minWidth: 400, minHeight: 400, maxWidth: 1920, maxHeight: 1080 },
+    pledgeboard: { label: 'Pledgeboard', icon: '📜', defaultWidth: 500, defaultHeight: 400, url: '/pledgeboard/Pledgeboard.html', minWidth: 300, minHeight: 250, maxWidth: 1920, maxHeight: 1080 }
 };
 
 // DOM Elements
@@ -119,6 +119,13 @@ function handleDrop(e) {
     e.preventDefault();
     const type = e.dataTransfer.getData('elementType');
     if (!type || !elementTypes[type]) return;
+
+    // Check if element of this type already exists
+    const existingElement = elements.find(el => el.type === type);
+    if (existingElement) {
+        alert(`A ${elementTypes[type].label} already exists on the canvas. Remove it first if you want to replace it.`);
+        return;
+    }
 
     const rect = canvas.getBoundingClientRect();
     const x = (e.clientX - rect.left) / zoomLevel;
@@ -223,6 +230,9 @@ function makeDraggable(element) {
 
 function makeResizable(element) {
     const handles = element.querySelectorAll('.resize-handle');
+    const type = element.dataset.type;
+    const config = elementTypes[type];
+
     handles.forEach(handle => {
         handle.addEventListener('mousedown', (e) => {
             e.stopPropagation();
@@ -247,18 +257,32 @@ function makeResizable(element) {
                 let newTop = startTop;
 
                 if (position.includes('e')) {
-                    newWidth = Math.max(100, startWidth + dx);
+                    newWidth = Math.max(config.minWidth, Math.min(config.maxWidth, startWidth + dx));
                 }
                 if (position.includes('w')) {
-                    newWidth = Math.max(100, startWidth - dx);
+                    newWidth = Math.max(config.minWidth, Math.min(config.maxWidth, startWidth - dx));
                     newLeft = startLeft + dx;
                 }
                 if (position.includes('s')) {
-                    newHeight = Math.max(100, startHeight + dy);
+                    newHeight = Math.max(config.minHeight, Math.min(config.maxHeight, startHeight + dy));
                 }
                 if (position.includes('n')) {
-                    newHeight = Math.max(100, startHeight - dy);
+                    newHeight = Math.max(config.minHeight, Math.min(config.maxHeight, startHeight - dy));
                     newTop = startTop + dy;
+                }
+
+                // Boundary constraints - keep element within canvas
+                if (position.includes('w')) {
+                    newLeft = Math.max(0, newLeft);
+                }
+                if (position.includes('n')) {
+                    newTop = Math.max(0, newTop);
+                }
+                if (position.includes('e')) {
+                    newLeft = Math.min(newLeft, canvasWidth - newWidth);
+                }
+                if (position.includes('s')) {
+                    newTop = Math.min(newTop, canvasHeight - newHeight);
                 }
 
                 if (snapToGrid) {
@@ -349,20 +373,34 @@ function showProperties(element) {
 
     // Add event listeners
     document.getElementById('propX').addEventListener('change', (e) => {
-        element.style.left = e.target.value + 'px';
-        updateElementData(element.id, { x: parseInt(e.target.value) });
+        const value = parseInt(e.target.value);
+        const maxX = canvasWidth - parseInt(element.style.width);
+        const clampedValue = Math.max(0, Math.min(value, maxX));
+        e.target.value = clampedValue;
+        element.style.left = clampedValue + 'px';
+        updateElementData(element.id, { x: clampedValue });
     });
     document.getElementById('propY').addEventListener('change', (e) => {
-        element.style.top = e.target.value + 'px';
-        updateElementData(element.id, { y: parseInt(e.target.value) });
+        const value = parseInt(e.target.value);
+        const maxY = canvasHeight - parseInt(element.style.height);
+        const clampedValue = Math.max(0, Math.min(value, maxY));
+        e.target.value = clampedValue;
+        element.style.top = clampedValue + 'px';
+        updateElementData(element.id, { y: clampedValue });
     });
     document.getElementById('propWidth').addEventListener('change', (e) => {
-        element.style.width = e.target.value + 'px';
-        updateElementData(element.id, { width: parseInt(e.target.value) });
+        const value = parseInt(e.target.value);
+        const clampedValue = Math.max(config.minWidth, Math.min(value, config.maxWidth));
+        e.target.value = clampedValue;
+        element.style.width = clampedValue + 'px';
+        updateElementData(element.id, { width: clampedValue });
     });
     document.getElementById('propHeight').addEventListener('change', (e) => {
-        element.style.height = e.target.value + 'px';
-        updateElementData(element.id, { height: parseInt(e.target.value) });
+        const value = parseInt(e.target.value);
+        const clampedValue = Math.max(config.minHeight, Math.min(value, config.maxHeight));
+        e.target.value = clampedValue;
+        element.style.height = clampedValue + 'px';
+        updateElementData(element.id, { height: clampedValue });
     });
     document.getElementById('propZIndex').addEventListener('change', (e) => {
         element.style.zIndex = e.target.value;
