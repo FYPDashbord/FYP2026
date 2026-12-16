@@ -382,36 +382,41 @@ body {
 }
 
 .properties-panel h3 {
-    padding: 20px;
+    padding: 16px;
     font-size: 14px;
     font-weight: 600;
     border-bottom: 1px solid #334155;
 }
 
 .properties-content {
-    padding: 16px;
+    padding: 12px;
 }
 
 .property-row {
     display: grid;
-    grid-template-columns: 80px 1fr;
-    gap: 8px;
-    margin-bottom: 12px;
+    grid-template-columns: 70px 1fr;
+    gap: 6px;
+    margin-bottom: 10px;
     align-items: center;
 }
 
 .property-row label {
-    font-size: 12px;
+    font-size: 11px;
     color: #94a3b8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .property-row input {
-    padding: 6px 8px;
+    padding: 5px 6px;
     background: #334155;
     border: 1px solid #475569;
     border-radius: 4px;
     color: #f8fafc;
     font-size: 12px;
+    width: 100%;
+    box-sizing: border-box;
 }
 
 .property-row input:focus {
@@ -420,11 +425,20 @@ body {
 }
 
 .property-row select {
-    padding: 6px 8px;
+    padding: 5px 6px;
     background: #334155;
     border: 1px solid #475569;
     border-radius: 4px;
     color: #f8fafc;
+    font-size: 12px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.properties-content .btn {
+    margin-top: 8px;
+    margin-bottom: 8px;
+    padding: 8px;
     font-size: 12px;
 }
 
