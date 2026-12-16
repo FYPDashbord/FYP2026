@@ -42,6 +42,10 @@ document.addEventListener('DOMContentLoaded', () => {
     // Handle window resize events
     window.addEventListener('resize', () => {
         console.log('Combined display resized');
+        // Recalculate scale if custom layout is applied
+        if (document.querySelector('.display-container').classList.contains('custom-layout')) {
+            applyScaling();
+        }
     });
 });
 
@@ -89,6 +93,41 @@ function applyCustomLayout(layout) {
     });
 
     console.log('Custom layout applied:', layout);
+    
+    // Apply scaling to fit viewport
+    applyScaling();
+}
+
+function applyScaling() {
+    const container = document.querySelector('.display-container');
+    if (!container || !container.classList.contains('custom-layout')) return;
+
+    const canvasWidth = parseInt(container.style.width) || 1920;
+    const canvasHeight = parseInt(container.style.height) || 1080;
+    
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+
+    // Calculate scale factor to fit canvas within viewport with some padding
+    const padding = 40;
+    const scaleX = (viewportWidth - padding) / canvasWidth;
+    const scaleY = (viewportHeight - padding) / canvasHeight;
+    
+    // Use the smaller scale to ensure both dimensions fit
+    const scale = Math.min(scaleX, scaleY, 1); // Cap at 1 to avoid enlarging smaller canvases
+
+    // Apply scaling transform
+    container.style.transform = `scale(${scale})`;
+    container.style.transformOrigin = 'center center';
+    
+    // Center the container
+    container.style.position = 'absolute';
+    container.style.left = '50%';
+    container.style.top = '50%';
+    container.style.marginLeft = `-${canvasWidth / 2}px`;
+    container.style.marginTop = `-${canvasHeight / 2}px`;
+
+    console.log(`Applied scaling: ${scale.toFixed(3)} (canvas: ${canvasWidth}x${canvasHeight}, viewport: ${viewportWidth}x${viewportHeight})`);
 }
 
 function clearCustomLayout() {
