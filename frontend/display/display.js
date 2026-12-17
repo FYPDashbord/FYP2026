@@ -8,6 +8,7 @@
 // 1. CUSTOM LAYOUT SUPPORT
 //    applyCustomLayout()            - Apply layout configuration from URL parameter
 //    clearCustomLayout()            - Clear custom layout and revert to default
+//    loadActiveLayout()             - Load active layout from backend
 //
 // 2. ELEMENT POSITIONING
 //    positionElement()              - Position an element based on layout config
@@ -26,7 +27,7 @@ const elementUrls = {
 document.addEventListener('DOMContentLoaded', () => {
     console.log('Combined Display loaded');
 
-    // Check for custom layout in URL parameter
+    // Check for custom layout in URL parameter (preview mode takes priority)
     const urlParams = new URLSearchParams(window.location.search);
     const layoutParam = urlParams.get('layout');
 
@@ -37,6 +38,9 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (error) {
             console.error('Error parsing layout parameter:', error);
         }
+    } else {
+        // If no URL parameter, load active layout from backend
+        loadActiveLayout();
     }
 
     // Handle window resize events
@@ -140,4 +144,25 @@ function clearCustomLayout() {
 
     // Reload page to restore default layout
     window.location.href = '/display';
+}
+
+async function loadActiveLayout() {
+    try {
+        const response = await fetch('/api/admin/layout-editor/active');
+        if (!response.ok) {
+            console.error('Failed to fetch active layout');
+            return;
+        }
+
+        const activeLayout = await response.json();
+
+        if (activeLayout && activeLayout.elements) {
+            console.log('Loading active layout:', activeLayout.name);
+            applyCustomLayout(activeLayout);
+        } else {
+            console.log('No active layout set, using default display');
+        }
+    } catch (error) {
+        console.error('Error loading active layout:', error);
+    }
 }

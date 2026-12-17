@@ -849,13 +849,18 @@ async function loadSavedLayoutsList() {
         if (!response.ok) return;
 
         const layouts = await response.json();
-        renderSavedLayoutsList(layouts);
+
+        // Get active layout to show indicator
+        const activeResponse = await fetch('/api/admin/layout-editor/active');
+        const activeLayout = activeResponse.ok ? await activeResponse.json() : null;
+
+        renderSavedLayoutsList(layouts, activeLayout);
     } catch (error) {
         console.error('Error loading layouts list:', error);
     }
 }
 
-function renderSavedLayoutsList(layouts) {
+function renderSavedLayoutsList(layouts, activeLayout = null) {
     if (!layouts || layouts.length === 0) {
         savedLayoutsList.innerHTML = '<p class="empty-state">No saved layouts</p>';
         return;
@@ -868,20 +873,64 @@ function renderSavedLayoutsList(layouts) {
         const name = document.createElement('span');
         name.textContent = layout.name;
 
+        // Add Active indicator if this is the active layout
+        if (activeLayout && activeLayout.id === layout.id) {
+            const activeIndicator = document.createElement('span');
+            activeIndicator.className = 'active-indicator';
+            activeIndicator.textContent = 'Active';
+            name.textContent += ' ';
+            name.appendChild(activeIndicator);
+        }
+
         const actions = document.createElement('div');
         actions.className = 'saved-item-actions';
 
-        [['btn-load', 'Load', loadLayout], ['btn-update', 'Update', updateLayout], ['btn-delete', 'Delete', deleteLayout]].forEach(([cls, text, fn]) => {
-            const button = document.createElement('button');
-            button.className = cls;
-            button.textContent = text;
-            button.addEventListener('click', () => fn(layout));
-            actions.appendChild(button);
-        });
+        // Load button
+        const loadButton = document.createElement('button');
+        loadButton.className = 'btn-load';
+        loadButton.textContent = 'Load';
+        loadButton.addEventListener('click', () => loadLayout(layout));
+        actions.appendChild(loadButton);
+
+        // Apply button (or Applied if already active)
+        const applyButton = document.createElement('button');
+        if (activeLayout && activeLayout.id === layout.id) {
+            applyButton.className = 'btn-applied';
+            applyButton.textContent = 'Applied';
+            applyButton.disabled = true;
+        } else {
+            applyButton.className = 'btn-apply';
+            applyButton.textContent = 'Apply';
+            applyButton.addEventListener('click', () => applyLayoutToDisplay(layout));
+        }
+        actions.appendChild(applyButton);
+
+        // Update button
+        const updateButton = document.createElement('button');
+        updateButton.className = 'btn-update';
+        updateButton.textContent = 'Update';
+        updateButton.addEventListener('click', () => updateLayout(layout));
+        actions.appendChild(updateButton);
+
+        // Delete button
+        const deleteButton = document.createElement('button');
+        deleteButton.className = 'btn-delete';
+        deleteButton.textContent = 'Delete';
+        deleteButton.addEventListener('click', () => deleteLayout(layout));
+        actions.appendChild(deleteButton);
 
         item.append(name, actions);
         return item;
     }));
+
+    // Add Clear Active Layout button if there is an active layout
+    if (activeLayout) {
+        const clearButton = document.createElement('button');
+        clearButton.className = 'btn-clear-active';
+        clearButton.textContent = 'Clear Active Layout';
+        clearButton.addEventListener('click', clearActiveLayout);
+        savedLayoutsList.appendChild(clearButton);
+    }
 }
 
 async function deleteLayout(layout) {
@@ -941,5 +990,52 @@ async function updateLayout(layout) {
     } catch (error) {
         console.error('Error updating layout:', error);
         alert('Error updating layout');
+    }
+}
+
+async function applyLayoutToDisplay(layout) {
+    if (!layout || !layout.id) {
+        alert('Invalid layout data');
+        return;
+    }
+
+    if (!confirm(`Apply layout "${layout.name}" to /display? This will replace the currently active layout.`)) return;
+
+    try {
+        const response = await fetch(`/api/admin/layout-editor/apply/${layout.id}`, {
+            method: 'POST'
+        });
+
+        if (response.ok) {
+            alert('Layout applied successfully! /display will now show this layout.');
+            loadSavedLayoutsList();
+        } else {
+            const errorData = await response.json();
+            alert(`Failed to apply layout: ${errorData.error || 'Unknown error'}`);
+        }
+    } catch (error) {
+        console.error('Error applying layout:', error);
+        alert('Error applying layout');
+    }
+}
+
+async function clearActiveLayout() {
+    if (!confirm('Clear the active layout? /display will return to its default behaviour.')) return;
+
+    try {
+        const response = await fetch('/api/admin/layout-editor/active', {
+            method: 'DELETE'
+        });
+
+        if (response.ok) {
+            alert('Active layout cleared successfully.');
+            loadSavedLayoutsList();
+        } else {
+            const errorData = await response.json();
+            alert(`Failed to clear active layout: ${errorData.error || 'Unknown error'}`);
+        }
+    } catch (error) {
+        console.error('Error clearing active layout:', error);
+        alert('Error clearing active layout');
     }
 }

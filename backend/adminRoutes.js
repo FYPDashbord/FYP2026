@@ -100,6 +100,9 @@
 //    GET /layout-editor/:name         - Get a specific layout by name (DONE BY ZS)
 //    DELETE /layout-editor/:name      - Delete a layout by name (DONE BY ZS)
 //    PUT /layout-editor/:id           - Update an existing layout by ID (DONE BY ZS)
+//    POST /layout-editor/apply/:id    - Set a layout as the active layout for /display (DONE BY ZS)
+//    DELETE /layout-editor/active    - Clear the active layout (DONE BY ZS)
+//    GET /layout-editor/active        - Get the currently active layout (DONE BY ZS)
 //
 // FIND COMMAND
 //    rg -n "ZS CHANGE SUMMARY|DONE BY ZS" frontend backend
@@ -8810,6 +8813,65 @@ router.put('/layout-editor/:id', auth.requireAuth, (req, res) => {
     } catch (error) {
         console.error('Error updating layout:', error);
         res.status(500).json({ error: 'Failed to update layout' });
+    }
+});
+
+// POST /api/admin/layout-editor/apply/:id
+// Set a layout as the active layout for /display (requires admin auth)
+router.post('/layout-editor/apply/:id', auth.requireAuth, (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!id) {
+            return res.status(400).json({ error: 'Layout ID is required' });
+        }
+
+        const success = layoutStore.setActiveLayout(id);
+
+        if (success) {
+            console.log(`✅ Active layout set to: ${id} by ${req.session.username || 'unknown'}`);
+            res.json({ success: true, message: 'Active layout set successfully' });
+        } else {
+            res.status(404).json({ error: 'Layout not found' });
+        }
+    } catch (error) {
+        console.error('Error setting active layout:', error);
+        res.status(500).json({ error: 'Failed to set active layout' });
+    }
+});
+
+// DELETE /api/admin/layout-editor/active
+// Clear the active layout (requires admin auth)
+router.delete('/layout-editor/active', auth.requireAuth, (req, res) => {
+    try {
+        const success = layoutStore.clearActiveLayout();
+
+        if (success) {
+            console.log(`✅ Active layout cleared by ${req.session.username || 'unknown'}`);
+            res.json({ success: true, message: 'Active layout cleared successfully' });
+        } else {
+            res.status(500).json({ error: 'Failed to clear active layout' });
+        }
+    } catch (error) {
+        console.error('Error clearing active layout:', error);
+        res.status(500).json({ error: 'Failed to clear active layout' });
+    }
+});
+
+// GET /api/admin/layout-editor/active
+// Get the currently active layout (no auth required for public display)
+router.get('/layout-editor/active', (req, res) => {
+    try {
+        const activeLayout = layoutStore.getActiveLayout();
+
+        if (activeLayout) {
+            res.json(activeLayout);
+        } else {
+            res.json(null);
+        }
+    } catch (error) {
+        console.error('Error getting active layout:', error);
+        res.status(500).json({ error: 'Failed to get active layout' });
     }
 });
 

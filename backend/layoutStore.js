@@ -12,6 +12,11 @@
 //    deleteLayout()                - Delete a layout by name
 //    updateLayout()                - Update an existing layout by ID
 //
+// 2. ACTIVE LAYOUT MANAGEMENT
+//    setActiveLayout()            - Set a layout as the active layout for /display
+//    getActiveLayout()             - Get the currently active layout
+//    clearActiveLayout()           - Clear the active layout
+//
 // FIND COMMAND
 //    rg -n "ZS CHANGE SUMMARY|DONE BY ZS" frontend backend
 // ============================================================
@@ -83,11 +88,17 @@ function getAllLayouts() {
 
 function deleteLayout(name) {
     const config = readLayoutConfig();
+    const layoutToDelete = config.layouts.find(l => l.name === name);
     const initialLength = config.layouts.length;
     config.layouts = config.layouts.filter(l => l.name !== name);
 
     if (config.layouts.length === initialLength) {
         return false; // Layout not found
+    }
+
+    // If the deleted layout was the active layout, clear the reference
+    if (layoutToDelete && config.activeLayout === layoutToDelete.id) {
+        config.activeLayout = null;
     }
 
     return writeLayoutConfig(config);
@@ -112,11 +123,49 @@ function updateLayout(id, layoutData) {
     return writeLayoutConfig(config);
 }
 
+// Active Layout Management
+function setActiveLayout(id) {
+    const config = readLayoutConfig();
+
+    // Verify the layout exists
+    const layoutExists = config.layouts.some(l => l.id === id);
+    if (!layoutExists) {
+        return false;
+    }
+
+    config.activeLayout = id;
+    return writeLayoutConfig(config);
+}
+
+function getActiveLayout() {
+    const config = readLayoutConfig();
+    if (!config.activeLayout) {
+        return null;
+    }
+    const layout = getLayoutById(config.activeLayout);
+    // If active layout ID exists but layout was deleted, clear the reference
+    if (!layout) {
+        config.activeLayout = null;
+        writeLayoutConfig(config);
+        return null;
+    }
+    return layout;
+}
+
+function clearActiveLayout() {
+    const config = readLayoutConfig();
+    config.activeLayout = null;
+    return writeLayoutConfig(config);
+}
+
 module.exports = {
     saveLayout,
     getLayout,
     getLayoutById,
     getAllLayouts,
     deleteLayout,
-    updateLayout
+    updateLayout,
+    setActiveLayout,
+    getActiveLayout,
+    clearActiveLayout
 };
