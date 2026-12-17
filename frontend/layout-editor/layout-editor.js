@@ -128,8 +128,24 @@ function handleDrop(e) {
     }
 
     const rect = canvas.getBoundingClientRect();
-    const x = (e.clientX - rect.left) / zoomLevel;
-    const y = (e.clientY - rect.top) / zoomLevel;
+    const config = elementTypes[type];
+    let x = (e.clientX - rect.left) / zoomLevel;
+    let y = (e.clientY - rect.top) / zoomLevel;
+
+    // Boundary check - ensure element fits within canvas
+    const maxX = canvasWidth - config.defaultWidth;
+    const maxY = canvasHeight - config.defaultHeight;
+    x = Math.max(0, Math.min(x, maxX));
+    y = Math.max(0, Math.min(y, maxY));
+
+    // Apply grid snapping if enabled
+    if (snapToGrid) {
+        x = snapValue(x);
+        y = snapValue(y);
+        // Re-check boundaries after snapping
+        x = Math.max(0, Math.min(x, maxX));
+        y = Math.max(0, Math.min(y, maxY));
+    }
 
     createCanvasElement(type, x, y);
 }
