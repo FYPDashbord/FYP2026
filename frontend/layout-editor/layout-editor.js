@@ -37,13 +37,96 @@ let canvasHeight = 1080;
 let isDragging = false;
 let isResizing = false;
 let dragOffset = { x: 0, y: 0 };
+let idCounter = 0;
+
+// Grid size for snapping
+const GRID_SIZE = 20;
+
+// Shared validation functions
+function snapValue(value) {
+    return Math.round(value / GRID_SIZE) * GRID_SIZE;
+}
+
+function clampValue(value, min, max) {
+    return Math.max(min, Math.min(value, max));
+}
+
+function validateElementPosition(x, y, width, height) {
+    // Ensure position is non-negative
+    let validX = Math.max(0, x);
+    let validY = Math.max(0, y);
+
+    // Ensure element stays within canvas boundaries
+    validX = Math.min(validX, canvasWidth - width);
+    validY = Math.min(validY, canvasHeight - height);
+
+    // If element is larger than canvas, position at 0
+    if (width > canvasWidth) validX = 0;
+    if (height > canvasHeight) validY = 0;
+
+    return { x: validX, y: validY };
+}
+
+function validateElementDimensions(width, height, config) {
+    // Clamp to element type constraints
+    let validWidth = clampValue(width, config.minWidth, config.maxWidth);
+    let validHeight = clampValue(height, config.minHeight, config.maxHeight);
+
+    // Also clamp to canvas size (element cannot exceed canvas)
+    validWidth = Math.min(validWidth, canvasWidth);
+    validHeight = Math.min(validHeight, canvasHeight);
+
+    return { width: validWidth, height: validHeight };
+}
+
+function applyGridAndBoundary(x, y, width, height, config, applySnap = true) {
+    // First validate dimensions
+    const dims = validateElementDimensions(width, height, config);
+
+    // Apply grid snapping if enabled
+    let snappedX = x;
+    let snappedY = y;
+    let snappedWidth = dims.width;
+    let snappedHeight = dims.height;
+
+    if (applySnap && snapToGrid) {
+        snappedX = snapValue(x);
+        snappedY = snapValue(y);
+        snappedWidth = snapValue(dims.width);
+        snappedHeight = snapValue(dims.height);
+
+        // Re-validate dimensions after snapping (ensure they don't go below minimum)
+        snappedWidth = Math.max(config.minWidth, snappedWidth);
+        snappedHeight = Math.max(config.minHeight, snappedHeight);
+    }
+
+    // Then validate position with the final dimensions
+    const pos = validateElementPosition(snappedX, snappedY, snappedWidth, snappedHeight);
+
+    return {
+        x: pos.x,
+        y: pos.y,
+        width: snappedWidth,
+        height: snappedHeight
+    };
+}
+
+function parseNumber(value, defaultValue = 0) {
+    const parsed = parseInt(value, 10);
+    return isNaN(parsed) ? defaultValue : parsed;
+}
+
+function generateElementId() {
+    idCounter++;
+    return 'element-' + Date.now() + '-' + idCounter;
+}
 
 // Element type configurations
 const elementTypes = {
-    pulse: { label: 'Pulse Dashboard', icon: '💓', defaultWidth: 600, defaultHeight: 500, url: '/pulse/pulse.html', minWidth: 300, minHeight: 300, maxWidth: 1920, maxHeight: 1080 },
-    tree: { label: 'Digital Tree', icon: '🌳', defaultWidth: 800, defaultHeight: 600, url: '/tree/tree.html', minWidth: 400, minHeight: 400, maxWidth: 1920, maxHeight: 1080 },
-    '3dtree': { label: '3D Tree', icon: '🌲', defaultWidth: 800, defaultHeight: 600, url: '/3dTree/3dTree.html', minWidth: 400, minHeight: 400, maxWidth: 1920, maxHeight: 1080 },
-    pledgeboard: { label: 'Pledgeboard', icon: '📜', defaultWidth: 500, defaultHeight: 400, url: '/pledgeboard/Pledgeboard.html', minWidth: 300, minHeight: 250, maxWidth: 1920, maxHeight: 1080 }
+    pulse: { label: 'Pulse Dashboard', icon: '💓', defaultWidth: 600, defaultHeight: 500, url: '/pulse/pulse.html', minWidth: 300, minHeight: 300, maxWidth: 7680, maxHeight: 2160 },
+    tree: { label: 'Digital Tree', icon: '🌳', defaultWidth: 800, defaultHeight: 600, url: '/tree/tree.html', minWidth: 400, minHeight: 400, maxWidth: 7680, maxHeight: 2160 },
+    '3dtree': { label: '3D Tree', icon: '🌲', defaultWidth: 800, defaultHeight: 600, url: '/3dTree/3dTree.html', minWidth: 400, minHeight: 400, maxWidth: 7680, maxHeight: 2160 },
+    pledgeboard: { label: 'Pledgeboard', icon: '📜', defaultWidth: 500, defaultHeight: 400, url: '/pledgeboard/Pledgeboard.html', minWidth: 300, minHeight: 250, maxWidth: 7680, maxHeight: 2160 }
 };
 
 // DOM Elements
@@ -135,36 +218,28 @@ function handleDrop(e) {
     let x = (e.clientX - rect.left) / zoomLevel;
     let y = (e.clientY - rect.top) / zoomLevel;
 
-    // Boundary check - ensure element fits within canvas
-    const maxX = canvasWidth - config.defaultWidth;
-    const maxY = canvasHeight - config.defaultHeight;
-    x = Math.max(0, Math.min(x, maxX));
-    y = Math.max(0, Math.min(y, maxY));
+    // Use shared validation function
+    const validated = applyGridAndBoundary(x, y, config.defaultWidth, config.defaultHeight, config);
 
-    // Apply grid snapping if enabled
-    if (snapToGrid) {
-        x = snapValue(x);
-        y = snapValue(y);
-        // Re-check boundaries after snapping
-        x = Math.max(0, Math.min(x, maxX));
-        y = Math.max(0, Math.min(y, maxY));
-    }
-
-    createCanvasElement(type, x, y);
+    createCanvasElement(type, validated.x, validated.y, validated.width, validated.height);
 }
 
-function createCanvasElement(type, x, y) {
+function createCanvasElement(type, x, y, width = null, height = null) {
     const config = elementTypes[type];
-    const id = 'element-' + Date.now();
+    const id = generateElementId();
+
+    // Use provided dimensions or defaults
+    const finalWidth = width !== null ? width : config.defaultWidth;
+    const finalHeight = height !== null ? height : config.defaultHeight;
 
     const element = document.createElement('div');
     element.className = 'canvas-element';
     element.id = id;
     element.dataset.type = type;
-    element.style.left = snapToGrid ? snapValue(x) + 'px' : x + 'px';
-    element.style.top = snapToGrid ? snapValue(y) + 'px' : y + 'px';
-    element.style.width = config.defaultWidth + 'px';
-    element.style.height = config.defaultHeight + 'px';
+    element.style.left = x + 'px';
+    element.style.top = y + 'px';
+    element.style.width = finalWidth + 'px';
+    element.style.height = finalHeight + 'px';
 
     // Add label
     const label = document.createElement('span');
@@ -191,10 +266,10 @@ function createCanvasElement(type, x, y) {
     elements.push({
         id,
         type,
-        x: parseInt(element.style.left),
-        y: parseInt(element.style.top),
-        width: config.defaultWidth,
-        height: config.defaultHeight
+        x: x,
+        y: y,
+        width: finalWidth,
+        height: finalHeight
     });
 
     // Select the new element
@@ -204,7 +279,7 @@ function createCanvasElement(type, x, y) {
 function makeDraggable(element) {
     element.addEventListener('mousedown', (e) => {
         if (e.target.classList.contains('resize-handle')) return;
-        
+
         isDragging = true;
         selectElement(element);
 
@@ -219,21 +294,16 @@ function makeDraggable(element) {
             let newX = (e.clientX - rect.left) / zoomLevel - dragOffset.x;
             let newY = (e.clientY - rect.top) / zoomLevel - dragOffset.y;
 
-            // Boundary check
             const elementWidth = parseInt(element.style.width);
             const elementHeight = parseInt(element.style.height);
-            newX = Math.max(0, Math.min(newX, canvasWidth - elementWidth));
-            newY = Math.max(0, Math.min(newY, canvasHeight - elementHeight));
 
-            if (snapToGrid) {
-                newX = snapValue(newX);
-                newY = snapValue(newY);
-            }
+            // Use shared validation
+            const validated = applyGridAndBoundary(newX, newY, elementWidth, elementHeight, { minWidth: elementWidth, minHeight: elementHeight, maxWidth: elementWidth, maxHeight: elementHeight });
 
-            element.style.left = newX + 'px';
-            element.style.top = newY + 'px';
+            element.style.left = validated.x + 'px';
+            element.style.top = validated.y + 'px';
 
-            updateElementData(element.id, { x: newX, y: newY });
+            updateElementData(element.id, { x: validated.x, y: validated.y });
         };
 
         const upHandler = () => {
@@ -275,40 +345,105 @@ function makeResizable(element) {
                 let newLeft = startLeft;
                 let newTop = startTop;
 
+                // Calculate new dimensions based on handle position
                 if (position.includes('e')) {
-                    newWidth = Math.max(config.minWidth, Math.min(config.maxWidth, startWidth + dx));
+                    newWidth = startWidth + dx;
                 }
                 if (position.includes('w')) {
-                    newWidth = Math.max(config.minWidth, Math.min(config.maxWidth, startWidth - dx));
+                    newWidth = startWidth - dx;
                     newLeft = startLeft + startWidth - newWidth;
                 }
                 if (position.includes('s')) {
-                    newHeight = Math.max(config.minHeight, Math.min(config.maxHeight, startHeight + dy));
+                    newHeight = startHeight + dy;
                 }
                 if (position.includes('n')) {
-                    newHeight = Math.max(config.minHeight, Math.min(config.maxHeight, startHeight - dy));
+                    newHeight = startHeight - dy;
                     newTop = startTop + startHeight - newHeight;
                 }
 
-                // Boundary constraints - keep element within canvas
+                // Clamp dimensions to element type constraints
+                newWidth = clampValue(newWidth, config.minWidth, config.maxWidth);
+                newHeight = clampValue(newHeight, config.minHeight, config.maxHeight);
+
+                // Also clamp to canvas size
+                newWidth = Math.min(newWidth, canvasWidth);
+                newHeight = Math.min(newHeight, canvasHeight);
+
+                // Recalculate position after dimension clamping
                 if (position.includes('w')) {
-                    newLeft = Math.max(0, newLeft);
+                    newLeft = startLeft + startWidth - newWidth;
                 }
                 if (position.includes('n')) {
-                    newTop = Math.max(0, newTop);
-                }
-                if (position.includes('e')) {
-                    newLeft = Math.min(newLeft, canvasWidth - newWidth);
-                }
-                if (position.includes('s')) {
-                    newTop = Math.min(newTop, canvasHeight - newHeight);
+                    newTop = startTop + startHeight - newHeight;
                 }
 
+                // Apply grid snapping to dimensions if enabled
                 if (snapToGrid) {
+                    const oldWidth = newWidth;
+                    const oldHeight = newHeight;
                     newWidth = snapValue(newWidth);
                     newHeight = snapValue(newHeight);
+
+                    // Ensure minimum dimensions after snapping
+                    newWidth = Math.max(config.minWidth, newWidth);
+                    newHeight = Math.max(config.minHeight, newHeight);
+
+                    // Recalculate position if dimensions changed due to snapping
+                    if (position.includes('w')) {
+                        newLeft = startLeft + startWidth - newWidth;
+                    }
+                    if (position.includes('n')) {
+                        newTop = startTop + startHeight - newHeight;
+                    }
+                }
+
+                // Boundary constraints - keep element within canvas
+                // Left edge
+                if (newLeft < 0) {
+                    newLeft = 0;
+                    // When resizing from left, if we hit the boundary, we can't reduce width further
+                    if (position.includes('w')) {
+                        newWidth = startLeft + startWidth;
+                    }
+                }
+
+                // Top edge
+                if (newTop < 0) {
+                    newTop = 0;
+                    // When resizing from top, if we hit the boundary, we can't reduce height further
+                    if (position.includes('n')) {
+                        newHeight = startTop + startHeight;
+                    }
+                }
+
+                // Right edge
+                if (newLeft + newWidth > canvasWidth) {
+                    if (position.includes('e')) {
+                        newWidth = canvasWidth - newLeft;
+                    } else {
+                        newLeft = canvasWidth - newWidth;
+                    }
+                }
+
+                // Bottom edge
+                if (newTop + newHeight > canvasHeight) {
+                    if (position.includes('s')) {
+                        newHeight = canvasHeight - newTop;
+                    } else {
+                        newTop = canvasHeight - newHeight;
+                    }
+                }
+
+                // Apply grid snapping to position if enabled
+                if (snapToGrid) {
                     newLeft = snapValue(newLeft);
                     newTop = snapValue(newTop);
+
+                    // Re-check boundaries after position snapping
+                    if (newLeft < 0) newLeft = 0;
+                    if (newTop < 0) newTop = 0;
+                    if (newLeft + newWidth > canvasWidth) newLeft = canvasWidth - newWidth;
+                    if (newTop + newHeight > canvasHeight) newTop = canvasHeight - newHeight;
                 }
 
                 element.style.width = newWidth + 'px';
@@ -334,10 +469,6 @@ function makeResizable(element) {
             document.addEventListener('mouseup', upHandler);
         });
     });
-}
-
-function snapValue(value) {
-    return Math.round(value / 20) * 20;
 }
 
 // Selection
@@ -392,61 +523,68 @@ function showProperties(element) {
 
     // Add event listeners
     document.getElementById('propX').addEventListener('change', (e) => {
-        const value = parseInt(e.target.value);
+        const value = parseNumber(e.target.value, 0);
         const elementWidth = parseInt(element.style.width);
-        const maxX = canvasWidth - elementWidth;
-        const clampedValue = Math.max(0, Math.min(value, maxX));
-        e.target.value = clampedValue;
-        element.style.left = clampedValue + 'px';
-        updateElementData(element.id, { x: clampedValue });
+        const elementHeight = parseInt(element.style.height);
+
+        // Use shared validation - don't snap for manual property input
+        const validated = applyGridAndBoundary(value, parseInt(element.style.top), elementWidth, elementHeight, { minWidth: elementWidth, minHeight: elementHeight, maxWidth: elementWidth, maxHeight: elementHeight }, false);
+
+        e.target.value = validated.x;
+        element.style.left = validated.x + 'px';
+        updateElementData(element.id, { x: validated.x });
     });
     document.getElementById('propY').addEventListener('change', (e) => {
-        const value = parseInt(e.target.value);
+        const value = parseNumber(e.target.value, 0);
+        const elementWidth = parseInt(element.style.width);
         const elementHeight = parseInt(element.style.height);
-        const maxY = canvasHeight - elementHeight;
-        const clampedValue = Math.max(0, Math.min(value, maxY));
-        e.target.value = clampedValue;
-        element.style.top = clampedValue + 'px';
-        updateElementData(element.id, { y: clampedValue });
+
+        // Use shared validation - don't snap for manual property input
+        const validated = applyGridAndBoundary(parseInt(element.style.left), value, elementWidth, elementHeight, { minWidth: elementWidth, minHeight: elementHeight, maxWidth: elementWidth, maxHeight: elementHeight }, false);
+
+        e.target.value = validated.y;
+        element.style.top = validated.y + 'px';
+        updateElementData(element.id, { y: validated.y });
     });
     document.getElementById('propWidth').addEventListener('change', (e) => {
-        const value = parseInt(e.target.value);
-        const clampedValue = Math.max(config.minWidth, Math.min(value, config.maxWidth));
-        e.target.value = clampedValue;
-        element.style.width = clampedValue + 'px';
-        
-        // Adjust X position if element would extend beyond canvas
-        const currentX = parseInt(element.style.left);
-        const maxX = canvasWidth - clampedValue;
-        if (currentX > maxX) {
-            const newX = maxX;
-            element.style.left = newX + 'px';
-            document.getElementById('propX').value = newX;
-            updateElementData(element.id, { width: clampedValue, x: newX });
+        const value = parseNumber(e.target.value, config.defaultWidth);
+
+        // Use shared validation - don't snap for manual property input
+        const validated = applyGridAndBoundary(parseInt(element.style.left), parseInt(element.style.top), value, parseInt(element.style.height), config, false);
+
+        e.target.value = validated.width;
+        element.style.width = validated.width + 'px';
+
+        // Update position if it changed
+        if (validated.x !== parseInt(element.style.left)) {
+            element.style.left = validated.x + 'px';
+            document.getElementById('propX').value = validated.x;
+            updateElementData(element.id, { width: validated.width, x: validated.x });
         } else {
-            updateElementData(element.id, { width: clampedValue });
+            updateElementData(element.id, { width: validated.width });
         }
     });
     document.getElementById('propHeight').addEventListener('change', (e) => {
-        const value = parseInt(e.target.value);
-        const clampedValue = Math.max(config.minHeight, Math.min(value, config.maxHeight));
-        e.target.value = clampedValue;
-        element.style.height = clampedValue + 'px';
-        
-        // Adjust Y position if element would extend beyond canvas
-        const currentY = parseInt(element.style.top);
-        const maxY = canvasHeight - clampedValue;
-        if (currentY > maxY) {
-            const newY = maxY;
-            element.style.top = newY + 'px';
-            document.getElementById('propY').value = newY;
-            updateElementData(element.id, { height: clampedValue, y: newY });
+        const value = parseNumber(e.target.value, config.defaultHeight);
+
+        // Use shared validation - don't snap for manual property input
+        const validated = applyGridAndBoundary(parseInt(element.style.left), parseInt(element.style.top), parseInt(element.style.width), value, config, false);
+
+        e.target.value = validated.height;
+        element.style.height = validated.height + 'px';
+
+        // Update position if it changed
+        if (validated.y !== parseInt(element.style.top)) {
+            element.style.top = validated.y + 'px';
+            document.getElementById('propY').value = validated.y;
+            updateElementData(element.id, { height: validated.height, y: validated.y });
         } else {
-            updateElementData(element.id, { height: clampedValue });
+            updateElementData(element.id, { height: validated.height });
         }
     });
     document.getElementById('propZIndex').addEventListener('change', (e) => {
-        element.style.zIndex = e.target.value;
+        const value = parseNumber(e.target.value, 1);
+        element.style.zIndex = value;
     });
 }
 
@@ -550,11 +688,50 @@ function setCanvasSize(width, height) {
 }
 
 function applyCanvasSize() {
-    canvasWidth = parseInt(document.getElementById('canvasWidth').value) || 1920;
-    canvasHeight = parseInt(document.getElementById('canvasHeight').value) || 1080;
+    const newWidth = parseNumber(document.getElementById('canvasWidth').value, 1920);
+    const newHeight = parseNumber(document.getElementById('canvasHeight').value, 1080);
+
+    // Validate canvas dimensions (minimum reasonable sizes)
+    canvasWidth = Math.max(800, Math.min(newWidth, 10000));
+    canvasHeight = Math.max(600, Math.min(newHeight, 10000));
+
     canvas.style.width = canvasWidth + 'px';
     canvas.style.height = canvasHeight + 'px';
     canvasSizeInfo.textContent = `${canvasWidth} x ${canvasHeight}`;
+
+    // Update input fields with validated values
+    document.getElementById('canvasWidth').value = canvasWidth;
+    document.getElementById('canvasHeight').value = canvasHeight;
+
+    // Validate and reposition all existing elements to fit within new canvas
+    elements.forEach(el => {
+        const element = document.getElementById(el.id);
+        if (element) {
+            const config = elementTypes[el.type];
+            const validated = applyGridAndBoundary(el.x, el.y, el.width, el.height, config, false);
+
+            element.style.left = validated.x + 'px';
+            element.style.top = validated.y + 'px';
+            element.style.width = validated.width + 'px';
+            element.style.height = validated.height + 'px';
+
+            // Update element data
+            updateElementData(el.id, {
+                x: validated.x,
+                y: validated.y,
+                width: validated.width,
+                height: validated.height
+            });
+        }
+    });
+
+    // Refresh properties panel if an element is selected
+    if (selectedElement) {
+        showProperties(selectedElement);
+    }
+
+    // Re-fit zoom to new canvas size
+    autoFitZoom();
 }
 
 // Layout Management
@@ -603,6 +780,10 @@ async function loadLayout(name) {
         }
 
         const layout = await response.json();
+        if (!layout || !layout.elements) {
+            alert('Invalid layout data');
+            return;
+        }
         applyLayout(layout);
     } catch (error) {
         console.error('Error loading layout:', error);
@@ -613,22 +794,32 @@ async function loadLayout(name) {
 function applyLayout(layout) {
     resetCanvas();
 
-    canvasWidth = layout.canvasWidth;
-    canvasHeight = layout.canvasHeight;
+    // Set canvas dimensions
+    canvasWidth = layout.canvasWidth || 1920;
+    canvasHeight = layout.canvasHeight || 1080;
     canvas.style.width = canvasWidth + 'px';
     canvas.style.height = canvasHeight + 'px';
     document.getElementById('canvasWidth').value = canvasWidth;
     document.getElementById('canvasHeight').value = canvasHeight;
     canvasSizeInfo.textContent = `${canvasWidth} x ${canvasHeight}`;
 
+    // Create elements with their saved dimensions
     layout.elements.forEach(el => {
-        createCanvasElement(el.type, el.x, el.y);
-        const element = document.getElementById(elements[elements.length - 1].id);
-        if (element) {
-            element.style.width = el.width + 'px';
-            element.style.height = el.height + 'px';
+        if (!elementTypes[el.type]) {
+            console.warn(`Unknown element type: ${el.type}`);
+            return;
         }
+
+        const config = elementTypes[el.type];
+
+        // Validate loaded dimensions and positions
+        const validated = applyGridAndBoundary(el.x, el.y, el.width, el.height, config, false);
+
+        createCanvasElement(el.type, validated.x, validated.y, validated.width, validated.height);
     });
+
+    // Re-fit zoom after loading
+    autoFitZoom();
 }
 
 function resetCanvas() {
