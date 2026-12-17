@@ -78,6 +78,9 @@ function initializeCanvas() {
             deselectElement();
         }
     });
+
+    // Auto-fit zoom to canvas
+    autoFitZoom();
 }
 
 function initializePalette() {
@@ -479,12 +482,28 @@ function zoomIn() {
 }
 
 function zoomOut() {
-    zoomLevel = Math.max(zoomLevel - 0.1, 0.5);
+    zoomLevel = Math.max(zoomLevel - 0.1, 0.1);
     applyZoom();
 }
 
 function zoomReset() {
-    zoomLevel = 1;
+    autoFitZoom();
+}
+
+function autoFitZoom() {
+    const canvasWrapper = document.querySelector('.canvas-wrapper');
+    if (!canvasWrapper) return;
+
+    const wrapperWidth = canvasWrapper.clientWidth - 80; // 40px padding on each side
+    const wrapperHeight = canvasWrapper.clientHeight - 80;
+
+    const scaleX = wrapperWidth / canvasWidth;
+    const scaleY = wrapperHeight / canvasHeight;
+    
+    // Use the smaller scale to fit both dimensions
+    zoomLevel = Math.min(scaleX, scaleY, 1); // Cap at 1 to avoid enlarging
+    zoomLevel = Math.max(zoomLevel, 0.1); // Minimum 10%
+    
     applyZoom();
 }
 
