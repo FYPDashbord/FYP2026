@@ -99,6 +99,7 @@
 //    POST /layout-editor              - Save a new display layout configuration (DONE BY ZS)
 //    GET /layout-editor/:name         - Get a specific layout by name (DONE BY ZS)
 //    DELETE /layout-editor/:name      - Delete a layout by name (DONE BY ZS)
+//    PUT /layout-editor/:id           - Update an existing layout by ID (DONE BY ZS)
 //
 // FIND COMMAND
 //    rg -n "ZS CHANGE SUMMARY|DONE BY ZS" frontend backend
@@ -8776,6 +8777,39 @@ router.delete('/layout-editor', auth.requireAuth, (req, res) => {
     } catch (error) {
         console.error('Error deleting layout:', error);
         res.status(500).json({ error: 'Failed to delete layout' });
+    }
+});
+
+// PUT /api/admin/layout-editor/:id
+// Update an existing layout by ID
+router.put('/layout-editor/:id', auth.requireAuth, (req, res) => {
+    try {
+        const { id } = req.params;
+        const { canvasWidth, canvasHeight, elements } = req.body;
+
+        if (!id) {
+            return res.status(400).json({ error: 'Layout ID is required' });
+        }
+
+        const layoutData = {
+            canvasWidth: canvasWidth || 1920,
+            canvasHeight: canvasHeight || 1080,
+            elements: elements || [],
+            updatedAt: new Date().toISOString(),
+            updatedBy: req.session.username || 'unknown'
+        };
+
+        const success = layoutStore.updateLayout(id, layoutData);
+
+        if (success) {
+            const updatedLayout = layoutStore.getLayoutById(id);
+            res.json({ success: true, layout: updatedLayout });
+        } else {
+            res.status(404).json({ error: 'Layout not found' });
+        }
+    } catch (error) {
+        console.error('Error updating layout:', error);
+        res.status(500).json({ error: 'Failed to update layout' });
     }
 });
 

@@ -184,7 +184,10 @@ function initializeControls() {
     document.getElementById('displayPreset').addEventListener('change', handlePresetChange);
     document.getElementById('applyCanvasSize').addEventListener('click', applyCanvasSize);
     document.getElementById('saveLayout').addEventListener('click', saveLayout);
-    document.getElementById('loadLayout').addEventListener('click', () => loadLayout('default'));
+    document.getElementById('loadLayout').addEventListener('click', () => {
+        const name = prompt('Enter layout name to load:');
+        if (name) loadLayout(name);
+    });
     document.getElementById('resetLayout').addEventListener('click', resetCanvas);
     document.getElementById('previewLayout').addEventListener('click', previewLayout);
 }
@@ -771,7 +774,8 @@ async function saveLayout() {
     }
 }
 
-async function loadLayout(name) {
+async function loadLayout(layout) {
+    const name = typeof layout === 'string' ? layout : layout.name;
     try {
         const response = await fetch(`/api/admin/layout-editor?name=${encodeURIComponent(name)}`);
         if (!response.ok) {
@@ -779,12 +783,12 @@ async function loadLayout(name) {
             return;
         }
 
-        const layout = await response.json();
-        if (!layout || !layout.elements) {
+        const loadedLayout = await response.json();
+        if (!loadedLayout || !loadedLayout.elements) {
             alert('Invalid layout data');
             return;
         }
-        applyLayout(layout);
+        applyLayout(loadedLayout);
     } catch (error) {
         console.error('Error loading layout:', error);
         alert('Error loading layout');
@@ -867,11 +871,11 @@ function renderSavedLayoutsList(layouts) {
         const actions = document.createElement('div');
         actions.className = 'saved-item-actions';
 
-        [['btn-load', 'Load', loadLayout], ['btn-delete', 'Delete', deleteLayout]].forEach(([cls, text, fn]) => {
+        [['btn-load', 'Load', loadLayout], ['btn-update', 'Update', updateLayout], ['btn-delete', 'Delete', deleteLayout]].forEach(([cls, text, fn]) => {
             const button = document.createElement('button');
             button.className = cls;
             button.textContent = text;
-            button.addEventListener('click', () => fn(layout.name));
+            button.addEventListener('click', () => fn(layout));
             actions.appendChild(button);
         });
 
@@ -880,7 +884,8 @@ function renderSavedLayoutsList(layouts) {
     }));
 }
 
-async function deleteLayout(name) {
+async function deleteLayout(layout) {
+    const name = typeof layout === 'string' ? layout : layout.name;
     if (!confirm(`Delete layout "${name}"?`)) return;
 
     try {
@@ -896,5 +901,45 @@ async function deleteLayout(name) {
     } catch (error) {
         console.error('Error deleting layout:', error);
         alert('Error deleting layout');
+    }
+}
+
+async function updateLayout(layout) {
+    if (!layout || !layout.id) {
+        alert('Invalid layout data');
+        return;
+    }
+
+    if (!confirm(`Update layout "${layout.name}" with current canvas configuration?`)) return;
+
+    const layoutData = {
+        canvasWidth,
+        canvasHeight,
+        elements: elements.map(el => ({
+            type: el.type,
+            x: el.x,
+            y: el.y,
+            width: el.width,
+            height: el.height
+        }))
+    };
+
+    try {
+        const response = await fetch(`/api/admin/layout-editor/${layout.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(layoutData)
+        });
+
+        if (response.ok) {
+            alert('Layout updated successfully!');
+            loadSavedLayoutsList();
+        } else {
+            const errorData = await response.json();
+            alert(`Failed to update layout: ${errorData.error || 'Unknown error'}`);
+        }
+    } catch (error) {
+        console.error('Error updating layout:', error);
+        alert('Error updating layout');
     }
 }

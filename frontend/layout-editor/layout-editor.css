@@ -207,6 +207,11 @@ body {
     color: white;
 }
 
+.saved-item-actions .btn-update {
+    background: #f59e0b;
+    color: white;
+}
+
 .saved-item-actions .btn-delete {
     background: #ef4444;
     color: white;

@@ -7,8 +7,10 @@
 //    writeLayoutConfig()           - Write layout configurations to JSON file
 //    saveLayout()                  - Save a new layout configuration
 //    getLayout()                   - Get a specific layout by name
+//    getLayoutById()               - Get a specific layout by ID
 //    getAllLayouts()               - Get all saved layouts
 //    deleteLayout()                - Delete a layout by name
+//    updateLayout()                - Update an existing layout by ID
 //
 // FIND COMMAND
 //    rg -n "ZS CHANGE SUMMARY|DONE BY ZS" frontend backend
@@ -41,24 +43,37 @@ function writeLayoutConfig(config) {
 
 function saveLayout(layout) {
     const config = readLayoutConfig();
-    
+
     // Check if layout with same name exists
     const existingIndex = config.layouts.findIndex(l => l.name === layout.name);
-    
+
     if (existingIndex !== -1) {
         // Update existing layout
-        config.layouts[existingIndex] = layout;
+        config.layouts[existingIndex] = { ...layout, id: config.layouts[existingIndex].id };
     } else {
-        // Add new layout
-        config.layouts.push(layout);
+        // Add new layout with unique ID
+        const newLayout = {
+            ...layout,
+            id: generateLayoutId()
+        };
+        config.layouts.push(newLayout);
     }
-    
+
     return writeLayoutConfig(config);
+}
+
+function generateLayoutId() {
+    return 'layout-' + Date.now() + '-' + Math.random().toString(36).substr(2, 9);
 }
 
 function getLayout(name) {
     const config = readLayoutConfig();
     return config.layouts.find(l => l.name === name) || null;
+}
+
+function getLayoutById(id) {
+    const config = readLayoutConfig();
+    return config.layouts.find(l => l.id === id) || null;
 }
 
 function getAllLayouts() {
@@ -70,17 +85,38 @@ function deleteLayout(name) {
     const config = readLayoutConfig();
     const initialLength = config.layouts.length;
     config.layouts = config.layouts.filter(l => l.name !== name);
-    
+
     if (config.layouts.length === initialLength) {
         return false; // Layout not found
     }
-    
+
+    return writeLayoutConfig(config);
+}
+
+function updateLayout(id, layoutData) {
+    const config = readLayoutConfig();
+    const index = config.layouts.findIndex(l => l.id === id);
+
+    if (index === -1) {
+        return false; // Layout not found
+    }
+
+    // Update the layout while preserving the original ID and name
+    config.layouts[index] = {
+        ...config.layouts[index],
+        ...layoutData,
+        id: config.layouts[index].id,
+        name: config.layouts[index].name
+    };
+
     return writeLayoutConfig(config);
 }
 
 module.exports = {
     saveLayout,
     getLayout,
+    getLayoutById,
     getAllLayouts,
-    deleteLayout
+    deleteLayout,
+    updateLayout
 };
