@@ -773,7 +773,7 @@ async function saveLayout() {
 
 async function loadLayout(name) {
     try {
-        const response = await fetch(`/api/admin/layout-editor/${name}`);
+        const response = await fetch(`/api/admin/layout-editor?name=${encodeURIComponent(name)}`);
         if (!response.ok) {
             alert('Layout not found');
             return;
@@ -857,22 +857,34 @@ function renderSavedLayoutsList(layouts) {
         return;
     }
 
-    savedLayoutsList.innerHTML = layouts.map(layout => `
-        <div class="saved-item">
-            <span>${layout.name}</span>
-            <div class="saved-item-actions">
-                <button class="btn-load" onclick="loadLayout('${layout.name}')">Load</button>
-                <button class="btn-delete" onclick="deleteLayout('${layout.name}')">Delete</button>
-            </div>
-        </div>
-    `).join('');
+    savedLayoutsList.replaceChildren(...layouts.map(layout => {
+        const item = document.createElement('div');
+        item.className = 'saved-item';
+
+        const name = document.createElement('span');
+        name.textContent = layout.name;
+
+        const actions = document.createElement('div');
+        actions.className = 'saved-item-actions';
+
+        [['btn-load', 'Load', loadLayout], ['btn-delete', 'Delete', deleteLayout]].forEach(([cls, text, fn]) => {
+            const button = document.createElement('button');
+            button.className = cls;
+            button.textContent = text;
+            button.addEventListener('click', () => fn(layout.name));
+            actions.appendChild(button);
+        });
+
+        item.append(name, actions);
+        return item;
+    }));
 }
 
 async function deleteLayout(name) {
     if (!confirm(`Delete layout "${name}"?`)) return;
 
     try {
-        const response = await fetch(`/api/admin/layout-editor/${name}`, {
+        const response = await fetch(`/api/admin/layout-editor?name=${encodeURIComponent(name)}`, {
             method: 'DELETE'
         });
 

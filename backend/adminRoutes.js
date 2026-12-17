@@ -8699,9 +8699,21 @@ router.get('/kiosk-status', auth.requireAuth, (req, res) => {
 // ==================== LAYOUT EDITOR ROUTES (DONE BY ZS) ====================
 
 // GET /api/admin/layout-editor
-// Get all saved display layouts
+// Get all saved display layouts (or specific layout if name query param provided)
 router.get('/layout-editor', auth.requireAuth, (req, res) => {
     try {
+        // If name query parameter is provided, get specific layout
+        if (req.query.name) {
+            const layout = layoutStore.getLayout(req.query.name);
+
+            if (!layout) {
+                return res.status(404).json({ error: 'Layout not found' });
+            }
+
+            return res.json(layout);
+        }
+
+        // Otherwise, get all layouts
         const layouts = layoutStore.getAllLayouts();
         res.json(layouts);
     } catch (error) {
@@ -8742,28 +8754,19 @@ router.post('/layout-editor', auth.requireAuth, (req, res) => {
     }
 });
 
-// GET /api/admin/layout-editor/:name
-// Get a specific layout by name
-router.get('/layout-editor/:name', auth.requireAuth, (req, res) => {
-    try {
-        const layout = layoutStore.getLayout(req.params.name);
 
-        if (!layout) {
-            return res.status(404).json({ error: 'Layout not found' });
+
+// DELETE /api/admin/layout-editor?name=xxx
+// Delete a layout by name (using query parameter to handle special characters)
+router.delete('/layout-editor', auth.requireAuth, (req, res) => {
+    try {
+        const name = req.query.name;
+
+        if (!name) {
+            return res.status(400).json({ error: 'Layout name is required' });
         }
 
-        res.json(layout);
-    } catch (error) {
-        console.error('Error getting layout:', error);
-        res.status(500).json({ error: 'Failed to get layout' });
-    }
-});
-
-// DELETE /api/admin/layout-editor/:name
-// Delete a layout by name
-router.delete('/layout-editor/:name', auth.requireAuth, (req, res) => {
-    try {
-        const success = layoutStore.deleteLayout(req.params.name);
+        const success = layoutStore.deleteLayout(name);
 
         if (success) {
             res.json({ success: true, message: 'Layout deleted' });
