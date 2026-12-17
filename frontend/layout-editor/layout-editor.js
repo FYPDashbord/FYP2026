@@ -280,14 +280,14 @@ function makeResizable(element) {
                 }
                 if (position.includes('w')) {
                     newWidth = Math.max(config.minWidth, Math.min(config.maxWidth, startWidth - dx));
-                    newLeft = startLeft + dx;
+                    newLeft = startLeft + startWidth - newWidth;
                 }
                 if (position.includes('s')) {
                     newHeight = Math.max(config.minHeight, Math.min(config.maxHeight, startHeight + dy));
                 }
                 if (position.includes('n')) {
                     newHeight = Math.max(config.minHeight, Math.min(config.maxHeight, startHeight - dy));
-                    newTop = startTop + dy;
+                    newTop = startTop + startHeight - newHeight;
                 }
 
                 // Boundary constraints - keep element within canvas
