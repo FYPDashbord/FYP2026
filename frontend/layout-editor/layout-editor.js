@@ -390,7 +390,8 @@ function showProperties(element) {
     // Add event listeners
     document.getElementById('propX').addEventListener('change', (e) => {
         const value = parseInt(e.target.value);
-        const maxX = canvasWidth - parseInt(element.style.width);
+        const elementWidth = parseInt(element.style.width);
+        const maxX = canvasWidth - elementWidth;
         const clampedValue = Math.max(0, Math.min(value, maxX));
         e.target.value = clampedValue;
         element.style.left = clampedValue + 'px';
@@ -398,7 +399,8 @@ function showProperties(element) {
     });
     document.getElementById('propY').addEventListener('change', (e) => {
         const value = parseInt(e.target.value);
-        const maxY = canvasHeight - parseInt(element.style.height);
+        const elementHeight = parseInt(element.style.height);
+        const maxY = canvasHeight - elementHeight;
         const clampedValue = Math.max(0, Math.min(value, maxY));
         e.target.value = clampedValue;
         element.style.top = clampedValue + 'px';
@@ -409,14 +411,36 @@ function showProperties(element) {
         const clampedValue = Math.max(config.minWidth, Math.min(value, config.maxWidth));
         e.target.value = clampedValue;
         element.style.width = clampedValue + 'px';
-        updateElementData(element.id, { width: clampedValue });
+        
+        // Adjust X position if element would extend beyond canvas
+        const currentX = parseInt(element.style.left);
+        const maxX = canvasWidth - clampedValue;
+        if (currentX > maxX) {
+            const newX = maxX;
+            element.style.left = newX + 'px';
+            document.getElementById('propX').value = newX;
+            updateElementData(element.id, { width: clampedValue, x: newX });
+        } else {
+            updateElementData(element.id, { width: clampedValue });
+        }
     });
     document.getElementById('propHeight').addEventListener('change', (e) => {
         const value = parseInt(e.target.value);
         const clampedValue = Math.max(config.minHeight, Math.min(value, config.maxHeight));
         e.target.value = clampedValue;
         element.style.height = clampedValue + 'px';
-        updateElementData(element.id, { height: clampedValue });
+        
+        // Adjust Y position if element would extend beyond canvas
+        const currentY = parseInt(element.style.top);
+        const maxY = canvasHeight - clampedValue;
+        if (currentY > maxY) {
+            const newY = maxY;
+            element.style.top = newY + 'px';
+            document.getElementById('propY').value = newY;
+            updateElementData(element.id, { height: clampedValue, y: newY });
+        } else {
+            updateElementData(element.id, { height: clampedValue });
+        }
     });
     document.getElementById('propZIndex').addEventListener('change', (e) => {
         element.style.zIndex = e.target.value;
